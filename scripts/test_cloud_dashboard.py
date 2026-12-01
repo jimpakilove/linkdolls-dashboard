@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch, Mock
 
 from build_cloud_dashboard import (last_complete_week, package_site, PAGES, JSON_FILES, ASSETS,
-                                   validate_output, validate_sources, prevent_history_loss)
+                                   validate_output, validate_sources, prevent_history_loss, select_inputs)
 from drive_snapshot import Drive, allowed, FOLDER
 
 
@@ -125,6 +125,23 @@ class CloudSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '加购表未能解析'):
             validate_output({'stats':{'weeks':[target]}, 'data':{'full-doll':{target:record}}},
                             target, {'required_categories':['full-doll'], 'baseline_weeks':[]}, [])
+
+    def test_future_inputs_are_excluded_without_changing_source_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            current = 'landing-page-data/full-doll/w48_2026-11-23/页面点击数.csv'
+            future = ['landing-page-data/full-doll/w49_2026-11-30/页面点击数.csv',
+                      'landing-page-data/full-doll/w49_2026-11-30/网页.csv',
+                      'landing-page-data/pageviews/电子商务购买_商品名称1130.csv',
+                      'landing-page-data/pageviews/页面浏览数2026-11-30.csv']
+            for name in [current, *future]:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('test')
+            warnings = []
+            self.assertEqual(select_inputs(root, date(2026, 11, 23), warnings), [root / current])
+            self.assertEqual(len(warnings), 3)  # two files in the same future folder share a notice
+            self.assertTrue(all((root / name).read_text() == 'test' for name in future))
 
     def test_missing_history_and_page_fail_closed(self):
         with self.assertRaises(ValueError) as result:

@@ -36,6 +36,39 @@ def csv_table(path):
     return set(reader.fieldnames or []), list(reader)
 
 
+def input_week(relative):
+    """Recognize only the existing weekly input naming conventions."""
+    parts = Path(relative).parts
+    if len(parts) == 4 and parts[0] == 'landing-page-data':
+        match = re.fullmatch(r'w\d{2}_(\d{4}-\d{2}-\d{2})(?: \(\d+\))?', parts[2])
+        return date.fromisoformat(match[1]) if match else None
+    if len(parts) == 3 and parts[0] == 'landing-page-data' and parts[1] in ('pageviews', 'clicks'):
+        match = re.search(r'(20\d{2}-\d{2}-\d{2})', parts[2])
+        if match:
+            return date.fromisoformat(match[1])
+        match = re.fullmatch(r'电子商务购买_商品名称(\d{2})(\d{2})\.csv', parts[2])
+        if match:
+            return date(2026, int(match[1]), int(match[2]))
+    return None
+
+
+def select_inputs(source, monday, warnings):
+    from drive_snapshot import allowed
+    files, excluded = [], set()
+    for path in sorted(source.rglob('*.csv')):
+        relative = path.relative_to(source).as_posix()
+        if not allowed(relative):
+            continue
+        week = input_week(relative)
+        if week and week > monday:
+            excluded.add(str(Path(relative).parent) if len(Path(relative).parts) == 4 else relative)
+        else:
+            files.append(path)
+    for name in sorted(excluded):
+        warnings.append(f'未纳入本次报表：{name}（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）')
+    return files
+
+
 def validate_sources(source, monday, policy, warnings=None):
     errors = []
     warnings = warnings if warnings is not None else []
@@ -210,12 +243,11 @@ def package_site(work, destination, metadata):
 
 
 def build(source, destination, monday, policy):
-    from drive_snapshot import allowed
     warnings = []
     target = validate_sources(source, monday, policy, warnings)
     receipt = REPO / '.github/data-update-status.json'
     previous = json.loads(receipt.read_text()) if receipt.exists() else {}
-    files = sorted(p for p in source.rglob('*.csv') if allowed(p.relative_to(source).as_posix()))
+    files = select_inputs(source, monday, warnings)
     digest = hashlib.sha256()
     with tempfile.TemporaryDirectory(prefix='dashboard-build-') as directory:
         work = Path(directory)
