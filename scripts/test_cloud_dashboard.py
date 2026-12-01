@@ -85,11 +85,46 @@ class CloudSafetyTests(unittest.TestCase):
 
     def test_missing_inputs_list_exact_files(self):
         with tempfile.TemporaryDirectory() as directory:
+            warnings = []
             with self.assertRaises(ValueError) as result:
-                validate_sources(Path(directory), date(2026, 11, 16), {'required_categories':['full-doll']})
-            self.assertIn('full-doll/w47_2026-11-16/页面点击数.csv', str(result.exception))
-            self.assertIn('页面浏览数2026-11-16.csv', str(result.exception))
+                validate_sources(Path(directory), date(2026, 11, 16), {'required_categories':['full-doll']}, warnings)
+            self.assertIn('full-doll/w47_2026-11-16/页面点击数.csv', '\n'.join(warnings))
+            self.assertIn('页面浏览数2026-11-16.csv', '\n'.join(warnings))
             self.assertIn('orders/', str(result.exception))
+
+    def test_partial_week_can_publish_but_corrupt_file_cannot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'config').mkdir()
+            (root / 'config/target-2026.csv').write_text('着陆页,负责人\n/collections/full-doll,test\n')
+            (root / 'orders').mkdir()
+            (root / 'orders/订单明细表2026-11-22.csv').write_text('订单名称,天,产品标题,净销售额,订单标记\none,2026-11-20,test,0,/collections/full-doll\n')
+            policy = {'required_categories':['full-doll']}
+            warnings = []
+            self.assertEqual(validate_sources(root, date(2026, 11, 16), policy, warnings), 'w47_2026-11-16')
+            self.assertEqual(len(warnings), 8)  # five page exports plus three global exports
+            folder = root / 'landing-page-data/full-doll/w47_2026-11-16'
+            folder.mkdir(parents=True)
+            click = folder / '页面点击数.csv'
+            click.write_text('wrong,fields\n1,2\n')
+            with self.assertRaisesRegex(ValueError, '缺少字段'):
+                validate_sources(root, date(2026, 11, 16), policy, [])
+            click.write_text('# 20261109-20261115\nClick_URL,事件数\nhttps://example.com,1\n')
+            with self.assertRaisesRegex(ValueError, '导出日期'):
+                validate_sources(root, date(2026, 11, 16), policy, [])
+
+    def test_partial_output_keeps_missing_and_zero_distinct(self):
+        target = 'w47_2026-11-16'
+        record = {'ga4':{'available':False}, 'landingPage':{'available':True, 'sessions':0},
+                  'cartStatus':{'available':False, 'source':''}}
+        warnings = []
+        validate_output({'stats':{'weeks':[target]}, 'data':{'full-doll':{target:record}}},
+                        target, {'required_categories':['full-doll'], 'baseline_weeks':[]}, warnings)
+        self.assertEqual(len(warnings), 1)
+        record['cartStatus']['source'] = 'full-doll/w47/export.csv'
+        with self.assertRaisesRegex(ValueError, '加购表未能解析'):
+            validate_output({'stats':{'weeks':[target]}, 'data':{'full-doll':{target:record}}},
+                            target, {'required_categories':['full-doll'], 'baseline_weeks':[]}, [])
 
     def test_missing_history_and_page_fail_closed(self):
         with self.assertRaises(ValueError) as result:
@@ -114,9 +149,15 @@ class CloudSafetyTests(unittest.TestCase):
             (base / 'customer.csv').write_text('private')
             (root / 'work/credentials.json').write_text('private')
             output = root / 'site'
-            package_site(root / 'work', output, {'data_through':'2026-11-22', 'built_at':'2026-11-24'})
+            package_site(root / 'work', output, {'data_through':'2026-11-22', 'built_at':'2026-11-24',
+                         'week':'w47_2026-11-16', 'warnings':['full-doll/页面点击数.csv', '<script>bad</script>']})
             names = {p.name for p in output.rglob('*') if p.is_file()}
             self.assertEqual(names, set(PAGES + JSON_FILES + ASSETS) | {'index.html','.nojekyll','update-status.json'})
+            for name in PAGES:
+                page = (output / 'landing-page-data' / name).read_text()
+                self.assertIn('2 项待补齐', page)
+                self.assertIn('full-doll/页面点击数.csv', page)
+                self.assertNotIn('<script>bad</script>', page)
             with self.assertRaises(ValueError):
                 package_site(root / 'work', output, {})
 

@@ -29,6 +29,17 @@ class TrafficDataTests(unittest.TestCase):
         self.assertIsNone(r['avgSessionDuration'])
         self.assertIn('avgSessionDuration', r['missingFields'])
 
+    def test_missing_category_folder_keeps_independent_global_traffic(self):
+        self.landing('登陆页面路径,访问,在线商店访客,跳出率\n/,973,906,0\n')
+        record = a.aggregate_week('linkdolls.com', 'w39_2026-09-21')
+        self.assertTrue(record['hasData'])
+        self.assertEqual(record['landingPage']['sessions'], 973)
+        self.assertFalse(record['gsc']['available'])
+        self.assertFalse(record['queryStatus']['available'])
+        self.assertFalse(record['clickDataAvailable'])
+        self.assertFalse(record['conversionStatus']['available'])
+        self.assertEqual(len(record['missingSources']), 5)
+
     def test_missing_file_and_unmatched_path(self):
         self.assertFalse(a.parse_landing_page_stats('w39_2026-09-21', 'linkdolls.com')['available'])
         r = self.landing('登陆页面路径,访问\n/collections/full-doll,100\n')

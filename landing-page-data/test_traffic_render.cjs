@@ -77,6 +77,19 @@ assert.equal(ctx.input.cartStatus.available, false);
 vm.runInContext('renderTables(input)', ctx);
 assert.ok(cartElement.innerHTML.includes('编码损坏'));
 let count = 0;
+// Missing one week must not turn partial keyword/funnel/click totals into full-period metrics.
+const gaps = {...home, queryStatus:{available:false,reason:'缺少查询数.csv'},
+  conversionStatus:{available:false,reason:'缺少购买历程_设备类别*.csv'}, clickDataAvailable:false};
+ctx.fixture = {data:{test:{a:home,b:gaps}}};
+ctx.input = vm.runInContext("RAW=fixture;currentCat='test';aggregateWeeks(['a','b'])", ctx);
+assert.equal(value(vm.runInContext('renderGSCCard(input)', ctx), 'Top3词数'), '—');
+assert.ok(vm.runInContext('renderClickCard(input)', ctx).includes('缺少页面点击数.csv'));
+assert.match(vm.runInContext('renderFunnelCard(input)', ctx), /缺少\s*购买历程/);
+ctx.fixture = {data:{test:{a:home}}};
+ctx.input = vm.runInContext("RAW=fixture;aggregateWeeks(['a','b'])", ctx);
+assert.equal(ctx.input.ga4.available, false);
+assert.equal(ctx.input.clickDataAvailable, false);
+assert.equal(value(render(ctx.input), '页面浏览'), '—');
 for (const weeks of Object.values(data.data)) {
   for (const record of Object.values(weeks)) {
     ctx.input = record;

@@ -100,7 +100,15 @@
         say(label+'。\n可以关闭窗口，任务仍会在云端继续。'); later(check,15);
       } else if (run.conclusion==='success' && result.published) {
         requestId='';save(PENDING,'');
-        say(`更新成功，网站已确认发布。\n数据截至 ${result.data_through}。`);el('reload').hidden=false;
+        let notice = `更新成功，网站已确认发布。\n观察周截至 ${result.data_through}。`;
+        try {
+          const response = await fetch('update-status.json', {cache:'no-store', signal:AbortSignal.timeout(10000)});
+          const status = response.ok ? await response.json() : null;
+          if (status?.data_through === result.data_through && status.completeness === 'partial') {
+            notice += `\n部分数据待补齐（${status.warnings.length} 项）。刷新报表后，点击右下角“待补齐”查看具体页面、周次及文件。`;
+          }
+        } catch { notice += '\n请刷新报表查看数据完整性提示。'; }
+        say(notice);el('reload').hidden=false;
       } else if (run.conclusion==='success') {
         say('任务已完成，尚未确认网站版本更新，正在检查。');later(check,15);
       } else {

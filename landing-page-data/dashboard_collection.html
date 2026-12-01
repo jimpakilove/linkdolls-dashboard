@@ -798,12 +798,12 @@ function onCatChange() {
   }
   
   if (granularity === 'week') {
-    period = lastWithData || weeks[weeks.length - 1] || '';
+    period = weeks[weeks.length - 1] || '';
   } else {
     // 找包含最近有数据周的周期
     let lastPeriod = periods4w[periods4w.length - 1];
     for (let i = periods4w.length - 1; i >= 0; i--) {
-      if (periods4w[i].weekFolders.includes(lastWithData)) {
+      if (periods4w[i].weekFolders.includes(weeks[weeks.length - 1])) {
         lastPeriod = periods4w[i];
         break;
       }
@@ -843,14 +843,14 @@ function renderPeriodTabs() {
       (weeksWithData.length > 0 
         ? `<optgroup label="有数据">${weeksWithData.reverse().map(w => {
             const d = catData[w];
-            return `<option value="${w}" ${w === period ? 'selected' : ''}>${d.week}-${d.date} ✓</option>`;
+            return `<option value="${w}" ${w === period ? 'selected' : ''}>${d.week}-${d.date} ${d.missingSources?.length ? '· 部分缺表' : '✓'}</option>`;
           }).join('')}</optgroup>` 
         : '') +
       `<optgroup label="无数据">${weeksNoData.reverse().slice(0, 10).map(w => {
         const parts = w.split('_');
         const weekNum = parts[0].replace('w', '');
         const dateStr = parts[1] || '';
-        const date = dateStr ? `${dateStr.slice(0,4)}-${dateStr.slice(4,6)}-${dateStr.slice(6,8)}` : '';
+        const date = dateStr;
         return `<option value="${w}" ${w === period ? 'selected' : ''}>w${weekNum}-${date}</option>`;
       }).join('')}</optgroup>`;
   } else {
@@ -883,7 +883,7 @@ function aggregateWeeks(weekFolders) {
     if (catData[wf]) weeks.push(catData[wf]);
   }
   if (weeks.length === 0) return null;
-  if (weeks.length === 1) return weeks[0];
+  if (weeks.length === 1 && weekFolders.length === 1) return weeks[0];
   
   // Start with first week as base
   const base = JSON.parse(JSON.stringify(weeks[0]));
@@ -1078,6 +1078,16 @@ function aggregateWeeks(weekFolders) {
   }
   
   base.hasData = weeks.some(w => w.hasData);
+  base.missingSources = weekFolders.flatMap(wf => catData[wf]
+    ? (catData[wf].missingSources || []).map(name => `${wf}：${name}`)
+    : [`${wf}：整周记录缺失`]);
+  for (const [key, file] of [['queryStatus','查询数.csv'], ['conversionStatus','购买历程_设备类别*.csv']]) {
+    const absent = weekFolders.filter(wf => !catData[wf] || catData[wf][key]?.available === false);
+    base[key] = {available: !absent.length, reason: absent.map(wf => `${wf}：缺少 ${file}`).join('；')};
+  }
+  const missingClicks = weekFolders.filter(wf => catData[wf]?.clickDataAvailable !== true);
+  base.clickDataAvailable = !missingClicks.length;
+  base.clickDataReason = missingClicks.map(wf => `${wf}：缺少页面点击数.csv`).join('；');
   return base;
 }
 
@@ -1096,9 +1106,9 @@ function renderAll() {
   
   const badge = document.getElementById('statusBadge');
   
-  if (d?.hasData) {
-    badge.textContent = '✓ 有数据';
-    badge.className = 'status-badge status-success';
+  if (d) {
+    badge.textContent = d.missingSources?.length ? '部分数据待补齐' : d.hasData ? '✓ 有数据' : '待导入';
+    badge.className = 'status-badge ' + (d.missingSources?.length ? 'status-empty' : 'status-success');
     renderDashboard(d);
   } else {
     badge.textContent = '待导入';
@@ -1117,6 +1127,7 @@ function renderAll() {
 /* 完整看板 */
 function renderDashboard(d) {
   document.getElementById('mainContent').innerHTML = `
+    ${d.missingSources?.length ? `<div class="card" role="status" style="padding:16px;background:#fff8e8;color:#713f12"><b>${escapeText(d.week)} · 当前页面数据未齐</b><div>已展示可用数据；缺失指标显示 —，不计为 0。缺少：</div><ul>${d.missingSources.map(name => `<li>${escapeText(name)}</li>`).join('')}</ul></div>` : ''}
     ${renderGSCCard(d)}
     ${renderSEOCard(d)}
     ${renderClickCard(d)}
@@ -1137,10 +1148,11 @@ function renderGSCCard(d) {
   const mobile = devices.find(x => x.device === 'mobile') || {};
   const desktop = devices.find(x => x.device === 'desktop') || {};
   
-  const top3 = queries.filter(q => q.tag === 'top3').length;
-  const top10 = queries.filter(q => ['top3','top10'].includes(q.tag)).length;
-  const opp = queries.filter(q => q.tag === 'opp').length;
-  const zero = queries.filter(q => q.tag === 'zero').length;
+  const queryAvailable = d.queryStatus?.available !== false;
+  const top3 = queryAvailable ? queries.filter(q => q.tag === 'top3').length : '—';
+  const top10 = queryAvailable ? queries.filter(q => ['top3','top10'].includes(q.tag)).length : '—';
+  const opp = queryAvailable ? queries.filter(q => q.tag === 'opp').length : '—';
+  const zero = queryAvailable ? queries.filter(q => q.tag === 'zero').length : '—';
   
   return `<div class="card">
     <div class="card-header">
@@ -1223,6 +1235,7 @@ function renderSEOCard(d) {
 
 /* 点击卡片 */
 function renderClickCard(d) {
+  if (d.clickDataAvailable === false) return `<div class="card"><div class="card-header"><div class="card-title click">页面元素点击率</div></div><div class="card-body">— · ${escapeText(d.clickDataReason || '缺少页面点击数.csv，无法计算点击率')}</div></div>`;
   const clicks = d.clicks || [];
   const views = metricValue(d.ga4, 'pageviews');
   
@@ -1282,6 +1295,7 @@ function cartTableMarkup() {
   </div>`;
 }
 function renderFunnelCard(d) {
+  if (d.conversionStatus?.available === false) return `<div class="card"><div class="card-header"><div class="card-title funnel">转化漏斗</div></div><div class="card-body">— · ${escapeText(d.conversionStatus.reason)}${cartTableMarkup()}</div></div>`;
   const conv = d.conversion || {};
   const devices = Object.keys(conv);
   
@@ -1349,7 +1363,7 @@ function renderRevenueCard(d) {
     0
   );
   const periodViews = d.ga4?.pageviews || 0;
-  const convRate = periodViews > 0 ? (periodOrders / periodViews * 100).toFixed(3) : '-';
+  const convRate = d.ga4?.available !== false && periodViews > 0 ? (periodOrders / periodViews * 100).toFixed(3) : '—';
   
   // 季度切换标签
   const quarterTabs = ['Q1','Q2','Q3','Q4'].map(q => 
@@ -1621,7 +1635,9 @@ function renderTables(d) {
       data = data.filter(q => Array.isArray(f) ? f.includes(q.tag) : q.tag === f);
     }
     const tagBadge = t => ({top3:'<span class="badge badge-top">Top3</span>',top10:'<span class="badge badge-top">Top10</span>',opp:'<span class="badge badge-opp">机会词</span>',zero:'<span class="badge badge-zero">零点击</span>'}[t]||'');
-    kwBody.innerHTML = data.slice(0,20).map(q=>`<tr><td class="ellipsis">${q.kw}</td><td class="text-right">${q.rank}</td><td class="text-right">${q.clicks}</td><td class="text-right">${q.imp}</td><td class="text-right">${q.ctr}%</td><td>${tagBadge(q.tag)}</td></tr>`).join('');
+    kwBody.innerHTML = d.queryStatus?.available === false
+      ? `<tr><td colspan="6">— · ${escapeText(d.queryStatus.reason)}</td></tr>`
+      : data.slice(0,20).map(q=>`<tr><td class="ellipsis">${q.kw}</td><td class="text-right">${q.rank}</td><td class="text-right">${q.clicks}</td><td class="text-right">${q.imp}</td><td class="text-right">${q.ctr}%</td><td>${tagBadge(q.tag)}</td></tr>`).join('');
   }
   
   // 点击表格

@@ -792,6 +792,7 @@ def aggregate_week(category, week_folder):
         'weekFolder': week_folder,
         'date': date_str,
         'hasData': False,
+        'cloudPlaceholder': not week_path.is_dir() or not has_week_data_files(week_path),
         'gsc': {'clicks': 0, 'impressions': 0, 'ctr': 0, 'rank': 0, 'url': ''},
         'ga4': {'pageviews': 0, 'activeUsers': 0, 'available': False, 'reason': '该周页面浏览表缺失或未匹配到当前页面'},
         'landingPage': {'available': False, 'reason': '缺少该周着陆页访问表', 'missingFields': {}},
@@ -804,11 +805,10 @@ def aggregate_week(category, week_folder):
         'clickDataAvailable': False,
         'conversion': {}
     }
-    if not week_path.exists():
-        return result
     webpage = parse_webpage(week_path / '网页.csv', category)
     result['gsc'] = webpage
     result['queries'] = parse_queries(week_path / '查询数.csv')
+    result['queryStatus'] = {'available': (week_path / '查询数.csv').is_file(), 'reason': '缺少查询数.csv'}
     result['devices'] = parse_devices(week_path / '设备.csv')
     result['gscScope'] = gsc_scope_status(week_path, category)
     result['deviceStatus'] = dict(result['gscScope'])
@@ -819,6 +819,7 @@ def aggregate_week(category, week_folder):
     result['clickDataAvailable'] = click_file.exists()
     result['clicks'] = parse_clicks(click_file)
     conv_file = find_file(week_path, '购买历程_设备类别')
+    result['conversionStatus'] = {'available': bool(conv_file), 'reason': '缺少购买历程_设备类别*.csv'}
     if conv_file:
         result['conversion'] = parse_conversion(conv_file)
     if result['gsc']['clicks'] > 0:
@@ -829,6 +830,16 @@ def aggregate_week(category, week_folder):
     cart_data = parse_cart_adds(week_path)
     result['cartAdds'] = cart_data.pop('items')[:20]
     result['cartStatus'] = cart_data
+    result['missingSources'] = [name for name, available in [
+        ('网页.csv', (week_path / '网页.csv').is_file()),
+        ('查询数.csv', result['queryStatus']['available']),
+        ('页面点击数.csv', result['clickDataAvailable']),
+        ('购买历程_设备类别*.csv', bool(conv_file)),
+        ('电子商务购买_商品名称*.csv', bool(cart_data.get('source'))),
+    ] if not available]
+    result['hasData'] = any((webpage.get('available'), result['queryStatus']['available'],
+                             result['clickDataAvailable'], bool(conv_file),
+                             landing_data.get('available'), cart_data.get('available')))
     return result
 
 # ==================== main ====================
@@ -850,6 +861,17 @@ def main():
     # 聚合数据
     all_data = {}
     weeks = set()
+    target_week = os.environ.get('DASHBOARD_TARGET_WEEK', '')
+    placeholders = json.loads(os.environ.get('DASHBOARD_PLACEHOLDERS', '{}'))
+    if target_week and not WEEK_FOLDER_PATTERN.fullmatch(target_week):
+        raise ValueError('无效的云端观察周')
+    if target_week:
+        weeks.add(target_week)
+    for entries in placeholders.values():
+        for week in entries:
+            if not WEEK_FOLDER_PATTERN.fullmatch(week):
+                raise ValueError('无效的历史待补齐周次')
+            weeks.add(week)
     
     # 先收集所有周
     for category in categories:
@@ -876,14 +898,14 @@ def main():
         # 计算该分类的收入数据（按Order tag归因）
         revenue_data = calculate_revenue_by_category(orders_all, category)
         
-        for week_folder in cat_path.iterdir():
-            if (
-                week_folder.is_dir()
-                and WEEK_FOLDER_PATTERN.match(week_folder.name)
-                and has_week_data_files(week_folder)
-            ):
-                weeks.add(week_folder.name)
-                data = aggregate_week(category, week_folder.name)
+        category_weeks = {p.name for p in cat_path.iterdir() if p.is_dir()
+                          and WEEK_FOLDER_PATTERN.match(p.name) and has_week_data_files(p)}
+        if target_week:
+            category_weeks.add(target_week)
+        category_weeks.update(placeholders.get(category, []))
+        for week_name in sorted(category_weeks):
+                weeks.add(week_name)
+                data = aggregate_week(category, week_name)
                 
                 # 注入配置
                 data['config'] = page_config.get(category, {
@@ -902,14 +924,14 @@ def main():
                 data['revenue'] = revenue_data
                 
                 # 从缓存注入页面浏览数（覆盖原来的空数据）
-                if week_folder.name in pageviews_cache:
-                    cached = pageviews_cache[week_folder.name].get(category, {})
+                if week_name in pageviews_cache:
+                    cached = pageviews_cache[week_name].get(category, {})
                     if cached:
                         data['ga4'] = cached
                         if data['ga4']['pageviews'] > 0:
                             data['hasData'] = True
                 
-                all_data[category][week_folder.name] = data
+                all_data[category][week_name] = data
     
     # 输出原有 dashboard_detail.json
     output = {
