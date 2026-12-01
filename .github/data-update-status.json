@@ -1,10 +1,10 @@
 {
   "data_through": "2026-11-29",
   "week": "w48_2026-11-23",
-  "built_at": "2026-12-01T10:48:01+08:00",
-  "source_sha256": "c98a4fb211bed2033137940189bf75284a56138596d156ff688c14eac95c3efb",
+  "built_at": "2026-12-01T11:43:07+08:00",
+  "source_sha256": "39d8bc4f6422ce869556af42cf1b9d2dcd494be3329cd20cc1666c7fc6cf1c0b",
   "source_files": 10476,
-  "commit": "e0d1a75c1ec1fc55dd3c33294a996622119e8de2",
+  "commit": "27f95102b23142b52c77d8e3bcba383ff171e3a9",
   "coverage": {
     "alien-sex-dolls": [
       "w11_2026-03-09",
@@ -1142,7 +1142,6 @@
   "required_categories": 27,
   "completeness": "partial",
   "warnings": [
-    "缺少文件：landing-page-data/asian-sex-doll/w48_2026-11-23/页面点击数.csv",
     "缺少文件：landing-page-data/bbw-sex-doll-torso/w48_2026-11-23/网页.csv",
     "缺少文件：landing-page-data/bbw-sex-doll-torso/w48_2026-11-23/查询数.csv",
     "缺少文件：landing-page-data/bbw-sex-doll-torso/w48_2026-11-23/页面点击数.csv",
