@@ -1,10 +1,10 @@
 {
   "data_through": "2026-11-29",
   "week": "w48_2026-11-23",
-  "built_at": "2026-12-02T06:40:21+08:00",
-  "source_sha256": "b19e4f3b59daa2df2bc3b4310be5db0775b8200e56ce4763677c6ab7c3847463",
-  "source_files": 10546,
-  "commit": "ca352756106605012057c2eb79d0445f22ec74f4",
+  "built_at": "2026-12-03T11:45:57+08:00",
+  "source_sha256": "139a7c2d1d6918ad2bbaa96e9ef486e5e5f573d6433010cce1a3d9bacf12303e",
+  "source_files": 10556,
+  "commit": "55db4a4cfc3baf39d3c806289e1af2e834320007",
   "coverage": {
     "alien-sex-dolls": [
       "w11_2026-03-09",
@@ -1109,9 +1109,7 @@
     "futa-sex-doll": [],
     "huge-breasts-sex-dolls": [],
     "in-stock-usa": [],
-    "lesbian-sex-doll-torso": [
-      "w48_2026-11-23"
-    ],
+    "lesbian-sex-doll-torso": [],
     "linkdolls.com": [],
     "robotic-sex-doll": [],
     "ros-sex-doll-heads-1": [],
@@ -1126,14 +1124,7 @@
     "vajankle-foot-fetish-toys": []
   },
   "required_categories": 27,
-  "completeness": "partial",
-  "warnings": [
-    "缺少文件：landing-page-data/lesbian-sex-doll-torso/w48_2026-11-23/网页.csv",
-    "缺少文件：landing-page-data/lesbian-sex-doll-torso/w48_2026-11-23/查询数.csv",
-    "缺少文件：landing-page-data/lesbian-sex-doll-torso/w48_2026-11-23/页面点击数.csv",
-    "缺少文件：landing-page-data/lesbian-sex-doll-torso/w48_2026-11-23/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/lesbian-sex-doll-torso/w48_2026-11-23/电子商务购买_商品名称*.csv",
-    "未纳入本次报表：landing-page-data/lesbian-sex-doll-torso/w49_2026-11-30（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）"
-  ],
+  "completeness": "complete",
+  "warnings": [],
   "pdp_latest_week": "2026-11-23"
 }
