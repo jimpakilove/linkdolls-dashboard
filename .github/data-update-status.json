@@ -1,10 +1,10 @@
 {
   "data_through": "2026-12-06",
   "week": "w49_2026-11-30",
-  "built_at": "2026-12-08T09:50:53+08:00",
+  "built_at": "2026-12-08T10:53:31+08:00",
   "source_sha256": "6dc382c94309e5a429d7c62c1c0f3cd80061e04455d275d9a9fc56257ec59abe",
   "source_files": 10829,
-  "commit": "f0d4e2c256d0b816b1b78b8426783ee851159370",
+  "commit": "5cd2f1559d91a2e3f6ec998b01584c0538260b2f",
   "coverage": {
     "alien-sex-dolls": [
       "w11_2026-03-09",
