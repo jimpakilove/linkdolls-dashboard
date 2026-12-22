@@ -1,10 +1,10 @@
 {
   "data_through": "2026-12-20",
   "week": "w51_2026-12-14",
-  "built_at": "2026-12-22T11:15:40+08:00",
-  "source_sha256": "4875f207f342a9227cb218b9d399e7e20f3366217d05aa430f28ab48a0b0fca6",
-  "source_files": 11305,
-  "commit": "2940fcd559482d463911c40886585d4f607f53d0",
+  "built_at": "2026-12-22T11:42:35+08:00",
+  "source_sha256": "fa45888352fbd79e74d1b3ca2c9c5d4a7013ed75ecd2f89f7647040860ca45de",
+  "source_files": 11375,
+  "commit": "331623a875db3acfbe8c8776728df4100b71724f",
   "coverage": {
     "alien-sex-dolls": [
       "w11_2026-03-09",
@@ -1180,36 +1180,22 @@
     "all": [],
     "anime-sex-doll": [],
     "asian-sex-doll": [],
-    "bbw-sex-doll-torso": [
-      "w51_2026-12-14"
-    ],
+    "bbw-sex-doll-torso": [],
     "black-sex-dolls": [],
-    "boob-job-sex-toys": [
-      "w51_2026-12-14"
-    ],
+    "boob-job-sex-toys": [],
     "celebrity-sex-dolls": [],
     "fake-ass-sex-toy": [],
     "fake-pussy-fake-vagina-sex-toys": [],
     "femboys-sex-doll": [],
-    "flat-chest-sex-doll": [
-      "w51_2026-12-14"
-    ],
-    "full-doll": [
-      "w51_2026-12-14"
-    ],
+    "flat-chest-sex-doll": [],
+    "full-doll": [],
     "furry-sex-doll": [],
     "futa-sex-doll": [],
-    "huge-breasts-sex-dolls": [
-      "w51_2026-12-14"
-    ],
+    "huge-breasts-sex-dolls": [],
     "in-stock-usa": [],
     "lesbian-sex-doll-torso": [],
-    "linkdolls.com": [
-      "w51_2026-12-14"
-    ],
-    "robotic-sex-doll": [
-      "w51_2026-12-14"
-    ],
+    "linkdolls.com": [],
+    "robotic-sex-doll": [],
     "ros-sex-doll-heads-1": [],
     "sex-doll-head": [],
     "sex-doll-torso": [],
@@ -1225,50 +1211,7 @@
     "vajankle-foot-fetish-toys": []
   },
   "required_categories": 27,
-  "completeness": "partial",
-  "warnings": [
-    "缺少文件：landing-page-data/bbw-sex-doll-torso/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/bbw-sex-doll-torso/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/bbw-sex-doll-torso/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/bbw-sex-doll-torso/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/bbw-sex-doll-torso/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "缺少文件：landing-page-data/boob-job-sex-toys/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/boob-job-sex-toys/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/boob-job-sex-toys/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/boob-job-sex-toys/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/boob-job-sex-toys/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "缺少文件：landing-page-data/flat-chest-sex-doll/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/flat-chest-sex-doll/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/flat-chest-sex-doll/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/flat-chest-sex-doll/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/flat-chest-sex-doll/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "缺少文件：landing-page-data/full-doll/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/full-doll/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/full-doll/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/full-doll/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/full-doll/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "缺少文件：landing-page-data/huge-breasts-sex-dolls/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/huge-breasts-sex-dolls/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/huge-breasts-sex-dolls/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/huge-breasts-sex-dolls/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/huge-breasts-sex-dolls/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "缺少文件：landing-page-data/linkdolls.com/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/linkdolls.com/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/linkdolls.com/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/linkdolls.com/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/linkdolls.com/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "缺少文件：landing-page-data/robotic-sex-doll/w51_2026-12-14/网页.csv",
-    "缺少文件：landing-page-data/robotic-sex-doll/w51_2026-12-14/查询数.csv",
-    "缺少文件：landing-page-data/robotic-sex-doll/w51_2026-12-14/页面点击数.csv",
-    "缺少文件：landing-page-data/robotic-sex-doll/w51_2026-12-14/购买历程_设备类别*.csv",
-    "缺少文件：landing-page-data/robotic-sex-doll/w51_2026-12-14/电子商务购买_商品名称*.csv",
-    "未纳入本次报表：landing-page-data/bbw-sex-doll-torso/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）",
-    "未纳入本次报表：landing-page-data/boob-job-sex-toys/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）",
-    "未纳入本次报表：landing-page-data/flat-chest-sex-doll/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）",
-    "未纳入本次报表：landing-page-data/full-doll/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）",
-    "未纳入本次报表：landing-page-data/huge-breasts-sex-dolls/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）",
-    "未纳入本次报表：landing-page-data/linkdolls.com/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）",
-    "未纳入本次报表：landing-page-data/robotic-sex-doll/w52_2026-12-21（目录或文件名晚于本次观察周，原始文件保留；如周次放错请调整云盘目录）"
-  ],
+  "completeness": "complete",
+  "warnings": [],
   "pdp_latest_week": "2026-12-14"
 }
