@@ -15,10 +15,14 @@ import tempfile
 from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[1]
-PAGES = ('dashboard.html', 'dashboard_collection.html', 'dashboard_click_rate.html', 'dashboard_top50.html')
-JSON_FILES = ('dashboard_detail.json', 'top50_data.json', 'category_data.json', 'category_revenue.json')
-ASSETS = ('cloud-update.js',)
+PAGES = ('dashboard.html', 'dashboard_collection.html', 'dashboard_click_rate.html', 'dashboard_top50.html',
+         'dashboard_operations.html')
+JSON_FILES = ('dashboard_detail.json', 'top50_data.json', 'category_data.json', 'category_revenue.json',
+              'operations_data.json')
+ASSETS = ('cloud-update.js', 'operations.js', 'operations.css')
 CODE = ('aggregate_detail.py', 'update_pdp.py', 'test_product_names.py', 'test_traffic_data.py',
+        'operations_traffic.py', 'brand_lookup.py', 'brand_map.json', 'test_operations_traffic.py',
+        'test_brand_lookup.py', 'test_operations.cjs',
         'test_category_revenue.py', 'test_revenue_aggregation.py', 'test_traffic_render.cjs')
 
 
@@ -271,7 +275,8 @@ def build(source, destination, monday, policy):
         for name in (*CODE, *PAGES, *ASSETS):
             shutil.copyfile(REPO / 'landing-page-data' / name, base / name)
         for args in [
-            ['-B', '-m', 'unittest', 'test_product_names.py', 'test_traffic_data.py'],
+            ['-B', '-m', 'unittest', 'test_product_names.py', 'test_traffic_data.py',
+             'test_operations_traffic.py', 'test_brand_lookup.py'],
             ['-B', 'test_category_revenue.py'], ['-B', 'test_revenue_aggregation.py'],
             ['-B', 'update_pdp.py'], ['-B', 'aggregate_detail.py'],
         ]:
@@ -291,6 +296,7 @@ def build(source, destination, monday, policy):
                 raise ValueError(f'{name} 存在非法数值 {value}')
             json.loads((base / name).read_text(), parse_constant=invalid_number)
         run_checked(['node', 'test_traffic_render.cjs'], base)
+        run_checked(['node', 'test_operations.cjs', target], base)
         pdp = json.loads((base / 'top50_data.json').read_text())
         if not pdp['weekStarts'] or not pdp['products']:
             raise ValueError('PDP 生成结果没有任何可用周或产品')
