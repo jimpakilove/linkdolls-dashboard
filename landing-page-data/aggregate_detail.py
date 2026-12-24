@@ -5,6 +5,7 @@
 - 读取config/pages.csv（目标、负责人）
 - 读取data/orders/orders_2026_Q1.csv（订单数据，按Order tag归因）
 - 新增：按产品首字母+周汇总收入（输出 category_revenue.json）
+- 经营周报：首访、客单价、品牌及访问漏斗（输出 operations_data.json）
 """
 
 import os
@@ -14,7 +15,8 @@ import csv
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
+from bisect import bisect_right
 
 BASE_PATH = Path(__file__).parent.resolve()
 
@@ -203,6 +205,8 @@ def get_field(row, field, default=''):
     cn_field = mapping.get(field, field)
     if cn_field in row:
         return row.get(cn_field, default)
+    if field == 'Day' and '天' in row:
+        return row.get('天', default)
 
     # 4. 兼容旧字段名（月→天）
     fallback = {'天': '月', '月': '天'}
@@ -441,6 +445,124 @@ def normalize_date(date_str):
         except (ValueError, IndexError):
             return ''
     return date_str
+
+
+# 经营周报沿用复盘的整单净销售额分档，金额在汇总完成前始终使用美分。
+ORDER_BANDS = ['低于 $200', '$200–<500', '$500–<1,000', '$1,000–<1,500',
+               '$1,500–<2,000', '$2,000 及以上']
+ORDER_BOUNDS = [20000, 50000, 100000, 150000, 200000]
+
+
+def first_landing_bucket(tags, configured_paths):
+    """只返回配置中的页面或固定分组。订单标记不进入发布数据。"""
+    paths = set()
+    for tag in tags:
+        path = unquote(tag).strip().lower().split('?', 1)[0].split('#', 1)[0]
+        if not path:
+            continue
+        path = re.sub(r'^(?:https?://)?(?:www\.)?linkdolls\.com(?=/|$)', '', path) or '/'
+        if not path.startswith('/'):
+            continue
+        path = path.rstrip('/') or '/'
+        if path == '/linkdolls.com' or re.fullmatch(r'/[a-z]{2}(?:-[a-z]{2})?', path):
+            path = '/'
+        path = re.sub(r'^/[a-z]{2}(?:-[a-z]{2})?/', '/', path)
+        # 仅采用复盘逐单核实过的截断写法，不能按包含关系推测归属。
+        path = {
+            '/collections/vajankle-foot': '/collections/vajankle-foot-fetish-toys',
+            '/collections/vajankle-foot-fetish': '/collections/vajankle-foot-fetish-toys',
+            '/collections/shemale-sex-doll': '/collections/shemale-sex-doll-torso-1',
+        }.get(path, normalize_order_tag(path))
+        paths.add(configured_paths.get(path, path))
+    if len(paths) != 1:
+        return '@unknown'
+    path = paths.pop()
+    if not path.startswith('/'):
+        return path
+    if path in ('/unknow', '/unknown'):
+        return '@unknown'
+    if '/products/' in path:
+        return '@pdp'
+    if path.startswith('/collections/'):
+        return '@collection'
+    return '@other'
+
+
+def physical_orders(orders_all, through):
+    """按订单归并已去重的商品行，退款回计下单日。只用观察截止日及以前的记录。"""
+    groups = defaultdict(list)
+    for row in orders_all:
+        order = get_field(row, 'Order name').strip()
+        day = normalize_date(get_field(row, 'Day'))
+        if order and day and day <= through:
+            groups[order].append((day, row))
+    for records in groups.values():
+        days = []
+        tags = set()
+        items = defaultdict(int)
+        total = 0
+        for day, row in records:
+            cents = round(parse_money(get_field(row, 'Net sales')) * 100)
+            total += cents
+            tags.update(get_order_tags(row))
+            if not is_product_sale(row):
+                continue
+            if cents > 0:
+                days.append(day)
+            items[get_field(row, 'Product title').strip()] += cents
+        # 完全退款、纯补款、运保及无商品的售后不计实物订单。
+        # 空标题调整只用于识别整单是否已退，不向具体商品分摊。
+        if total > 0 and days and sum(items.values()) > 0:
+            yield min(days), tags, items
+
+
+def weekly_operations(orders_all, page_config, weeks):
+    """同一实物订单仅归一个首访入口与客单价档。跨品牌销售按商品拆分。"""
+    from brand_lookup import brand_for_order, weekly_brand_views
+    from operations_traffic import weekly_traffic
+
+    weeks = sorted(weeks, key=lambda w: w.split('_')[1])
+    result = {
+        'bands': ORDER_BANDS,
+        'weeks': {week: [] for week in weeks},
+        'brands': {week: [] for week in weeks},
+        'views': weekly_brand_views(weeks),
+        'owners': {slug: cfg['owner'] for slug, cfg in page_config.items()},
+        'traffic': weekly_traffic(weeks, page_config),
+    }
+    if not weeks:
+        return result
+    day_to_week = {}
+    for week in weeks:
+        start = datetime.strptime(week.split('_')[1], '%Y-%m-%d')
+        for offset in range(7):
+            day_to_week[(start + timedelta(days=offset)).strftime('%Y-%m-%d')] = week
+    paths = {path: slug for slug in page_config for path in page_paths(slug)}
+    pages = defaultdict(lambda: [0, 0])
+    brands = defaultdict(lambda: [0, 0])
+    for day, tags, items in physical_orders(orders_all, max(day_to_week)):
+        week = day_to_week.get(day)
+        if not week:
+            continue
+        net = sum(items.values())
+        page = first_landing_bucket(tags, paths)
+        entry = pages[week, page, bisect_right(ORDER_BOUNDS, net)]
+        entry[0] += 1
+        entry[1] += net
+        by_brand = defaultdict(int)
+        for title, cents in items.items():
+            if cents:
+                by_brand[brand_for_order(title, day)] += cents
+        for brand, cents in by_brand.items():
+            if cents:
+                entry = brands[week, brand]
+                entry[0] += int(cents > 0)
+                entry[1] += cents
+    for (week, page, band), (orders, cents) in sorted(pages.items()):
+        result['weeks'][week].append(dict(page=page, band=band, orders=orders, sales=cents / 100))
+    for (week, brand), (orders, cents) in sorted(brands.items()):
+        result['brands'][week].append(dict(brand=brand, orders=orders, sales=cents / 100))
+    return result
 
 
 def calculate_category_weekly_revenue(orders_all, week_mapping):
@@ -950,6 +1072,10 @@ def main():
     with open(output_path, 'w', encoding='utf-8') as f:
         # Keep the growing dashboard payload compact without changing its data.
         json.dump(output, f, ensure_ascii=False, separators=(',', ':'))
+
+    operations = weekly_operations(orders_all, page_config, weeks)
+    with (BASE_PATH / 'operations_data.json').open('w', encoding='utf-8') as f:
+        json.dump(operations, f, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     
     # ===== 新增：按产品首字母 + 按周汇总收入 =====
     week_mapping = build_week_mapping(weeks)
@@ -1004,6 +1130,7 @@ def main():
     print(f"   有收入数据: {with_revenue}")
     print(f"   输出 dashboard_detail.json: {output_path}")
     print(f"   输出 category_revenue.json: {cat_output_path}")
+    print(f"   输出 operations_data.json: {BASE_PATH / 'operations_data.json'}")
 
 if __name__ == '__main__':
     main()

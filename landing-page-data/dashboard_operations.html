@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>运营周报 · LinkDolls 看板</title>
+<link rel="stylesheet" href="operations.css">
+</head>
+<body>
+<aside class="sidebar">
+  <a class="logo" href="dashboard.html"><b>LinkDolls</b> 看板</a>
+  <nav class="sidebar-nav" aria-label="看板导航">
+    <div class="nav-section">经营分析</div>
+    <a class="nav-item active" aria-current="page" href="dashboard_operations.html"><span class="nav-icon">📑</span>运营周报</a>
+    <div class="nav-section">详情页 PDP</div>
+    <a class="nav-item" href="dashboard.html"><span class="nav-icon">📊</span>Top 300 趋势</a>
+    <a class="nav-item" href="dashboard.html#category"><span class="nav-icon">📋</span>类别横向对比</a>
+    <a class="nav-item" href="dashboard.html#targets"><span class="nav-icon">🎯</span>季度目标追踪</a>
+    <div class="nav-section">分类页</div>
+    <a class="nav-item" href="dashboard_collection.html"><span class="nav-icon">📈</span>分类页数据看板</a>
+    <a class="nav-item" href="dashboard_click_rate.html"><span class="nav-icon">🎯</span>产品点击率目标</a>
+  </nav>
+  <div class="sidebar-footer">Shopify · GA4</div>
+</aside>
+<main>
+  <a class="back" href="dashboard.html">‹ LinkDolls 看板</a>
+  <header>
+    <div><h1>运营周报</h1><p id="period" aria-live="polite">正在加载周数据…</p></div>
+    <div class="filters" id="filters" hidden>
+      <div class="segments" id="span" role="group" aria-label="统计周期">
+        <button data-span="1">单周</button><button data-span="4">近 4 周</button><button data-span="12">近 12 周</button>
+      </div>
+      <label>截至 <select id="end" aria-label="截止周"></select></label>
+    </div>
+  </header>
+  <div id="loaded" hidden>
+    <nav class="tabs" id="tabs" aria-label="周报内容">
+      <button data-tab="overview">经营总览</button><button data-tab="landing">首次着陆页</button>
+      <button data-tab="brand">品牌表现</button><button data-tab="price">客单价区间</button>
+    </nav>
+    <div class="scope">
+      <div id="ownership" class="filters">
+        <label>负责人 <select id="owner" aria-label="负责人"></select></label>
+        <label id="pageFilter">页面 <select id="page" aria-label="页面"></select></label>
+        <button id="reset" class="link" hidden>重置筛选</button>
+      </div>
+      <p id="scopeNote"></p>
+      <button class="export" id="download">↓ 导出 CSV</button>
+    </div>
+    <div id="content"></div>
+    <details class="notes">
+      <summary>统计口径与数据来源</summary>
+      <p><b>订单和销售额</b>　Shopify 订单明细表导出。以实物主单的下单周为准，按订单去重，商品行退款回计到原周。整单及商品合计为正时，按商品行净额汇总（美元），不含运费险、无商品行的补款和账本独立调整。与财务账本的销售及毛利口径有差异。</p>
+      <p><b>首次着陆页</b>　按订单标记记录的首次进站页归属，每单只记一次。负责人按当前目标表划分。详情页、未配置分类、其他入口和无法识别的订单分开保留。</p>
+      <p><b>访问与结账</b>　来自 Shopify「按登陆页面」周表，按导出周的日期列取数，未筛除异常流量。各项表示包含对应行为的访问次数，可相互重叠。完成率按同次到达且完成结账的访问除以到达结账访问计算。用户可能跨周、跨次访问后下单，完成访问数与首次归属订单数可不同。</p>
+      <p><b>品牌</b>　使用与 Top 300 一致的 GA4「查看过的商品数」，含所有商品详情页和站内跳转，剔除运费险。按商品标题和编码匹配品牌，已确认的历史变更按成交时品牌计算，未知品牌单列。销售额按商品行归属，同一品牌下订单去重，跨品牌订单可在多行出现。每千次浏览销售额只用于对比产出。</p>
+      <p><b>周期</b>　自然周从周一到周日，比较相邻等长周期。缺少任意一周的指标显示为「—」，上期为零时只报增量。数据来自看板已导入的周表。</p>
+    </details>
+  </div>
+</main>
+<script src="operations.js"></script>
+<script src="cloud-update.js"></script>
+</body>
+</html>

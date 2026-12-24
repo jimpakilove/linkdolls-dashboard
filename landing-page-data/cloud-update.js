@@ -26,6 +26,19 @@
   panel.className = 'cloud-admin-controls';
   panel.innerHTML = `<button type="button">☁ 云端更新</button><a href="${RUNS}" target="_blank" rel="noopener noreferrer">查看运行记录 ↗</a>`;
   const sidebar = document.querySelector('.sidebar');
+  // All dashboard templates share this entry point, including the generated PDP page.
+  const navigation = sidebar?.querySelector('.sidebar-nav, .nav');
+  const operationsLink = '<a class="nav-item" href="dashboard_operations.html"><span class="nav-icon">📑</span><span>运营周报</span></a>';
+  if (navigation && !navigation.querySelector('a[href="dashboard_operations.html"]')) {
+    navigation.insertAdjacentHTML('afterbegin',
+      '<div class="nav-section nav-title">经营分析</div>' + operationsLink);
+  }
+  if (!navigation) panel.insertAdjacentHTML('beforeend', operationsLink);
+  else if (!navigation.querySelector('[aria-current="page"][href="dashboard_operations.html"]')) {
+    panel.insertAdjacentHTML('beforeend','<a class="small-screen-report" href="dashboard_operations.html">运营周报</a>');
+    css.textContent += '.cloud-admin-controls:not(.cloud-admin-inline) .small-screen-report{display:none}';
+  }
+  css.textContent += '.sidebar {overflow-y:auto} .sidebar-nav,.sidebar .nav{flex-shrink:0}';
   function placePanel() {
     if (sidebar && getComputedStyle(sidebar).display !== 'none') {
       panel.classList.remove('cloud-admin-inline');
