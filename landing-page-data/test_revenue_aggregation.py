@@ -8,7 +8,7 @@ import json
 from unittest.mock import patch
 from aggregate_detail import (
     calculate_revenue_by_category, deduplicate_order_rows, weekly_operations,
-    first_landing_bucket, page_paths,
+    first_landing_bucket, page_paths, quarter_targets,
 )
 
 
@@ -36,6 +36,10 @@ def check_operations():
     w1, w2 = 'w29_2026-07-13', 'w30_2026-07-20'
     slugs = ['linkdolls.com', 'black-sex-dolls', 'in-stock-usa', 'vajankle-foot-fetish-toys']
     config = {slug: {'owner': 'test'} for slug in slugs}
+    config['black-sex-dolls']['targets'] = quarter_targets({
+        'q1销售金额': '$1,000.50 ', 'q1订单数': '4', 'q2销售金额': '0', 'q2订单数': '0',
+        'q3销售金额': '', 'q3订单数': '', 'q4销售金额': '2500', 'q4订单数': '8',
+    })
     paths = {p: slug for slug in slugs for p in page_paths(slug)}
     for tag, slug in [
         ('linkdolls.com', 'linkdolls.com'),
@@ -44,7 +48,13 @@ def check_operations():
         ('/en-fi/collections/vajankle-foot', 'vajankle-foot-fetish-toys'),
         ('/collections/black-sex-dolls-other', '@collection'),
         ('/collections/foo/products/abc', '@pdp'),
-        ('/checkouts/private', '@other'),
+        ('/checkouts/private', '@checkout'),
+        ('/checkout', '@checkout'),
+        ('/fr/1234567890/checkouts/private', '@checkout'),
+        ('/orders/private', '@other'),
+        ('/blogs/private', '@blog'),
+        ('/en-ca/blog/private', '@blog'),
+        ('/blogger', '@other'),
         ('/unknow', '@unknown'),
         ('#internal', '@unknown'),
     ]:
@@ -75,10 +85,23 @@ def check_operations():
             raise AssertionError('Brand assignment must use original sale date')
         return title[0]
 
+    def product(title):
+        return title[0].lower(), title[:2] if title[1].isdigit() else '编码待核'
+
+    # Same page, band and product set, different item order, line amounts and
+    # titles. No order identifier or per-order rows are needed for filtering.
+    combo = [sale(21, 'A1 private', 300, '/blogs/private'),
+             sale(21, 'A1 alternate', 80), sale(21, 'B1 private', 150),
+             sale(22, 'B1 private', 100, '/blogs/private'),
+             sale(22, 'A1 private', 450), sale(23, 'A1 private', 120, '/checkouts/private')]
+    views = {w1: [dict(brand='A', type='a', sku='A1', views=20)]}
     with patch('brand_lookup.brand_for_order', side_effect=vendor), \
+            patch('brand_lookup.product_key', side_effect=product), \
+            patch('brand_lookup.weekly_product_views', return_value=views), \
             patch('brand_lookup.weekly_brand_views', return_value={w1: {'A': 20}}), \
             patch('operations_traffic.weekly_traffic', return_value={}):
         result = weekly_operations(deduplicate_order_rows(records), config, [w2, w1])
+        combined = weekly_operations(deduplicate_order_rows(combo), config, [w1])
     pages, brands = result['weeks'][w1], result['brands'][w1]
     check('first landing and whole-order band after later partial refund',
           {'page': 'black-sex-dolls', 'sales': 500, 'orders': 1, 'band': 2} in pages)
@@ -91,7 +114,26 @@ def check_operations():
           brands == [{'brand': 'A', 'sales': 5799.99, 'orders': 7}, {'brand': 'B', 'sales': 300, 'orders': 2}])
     check('no orders differs from no GA4 export',
           result['weeks'][w2] == result['brands'][w2] == [] and w2 not in result['views'])
-    check('only public aggregates', not any(s in json.dumps(result) for s in ('#test', 'private', 'internal', 'product')))
+    check('quarter goals keep missing separate from explicit zero',
+          result['targets']['black-sex-dolls'] == [
+              dict(sales=1000.50, orders=4), dict(sales=0, orders=0),
+              dict(sales=None, orders=None), dict(sales=2500, orders=8)])
+    check('product views compact, missing week absent',
+          result['productViews'] == {w1: [['A', 'a', 'A1', 20]]} and not result['products'][w2])
+    check('same combination consolidates, product amounts follow selected items',
+          combined['products'][w1] == [
+              dict(page='@blog', band=2, orders=2, items=[
+                  dict(brand='A', type='a', sku='A1', sales=830),
+                  dict(brand='B', type='b', sku='B1', sales=250)]),
+              dict(page='@checkout', band=0, orders=1, items=[
+                  dict(brand='A', type='a', sku='A1', sales=120)])])
+    check('product combination totals reconcile after refunds',
+          sum(group['orders'] for group in result['products'][w1]) == 8 and
+          sum(round(item['sales'] * 100) for group in result['products'][w1]
+              for item in group['items']) == 609999)
+    payload = json.dumps([result, combined])
+    check('only public aggregates', not any(s in payload for s in
+          ('#test', 'private', 'internal', ' product', 'alternate', 'sample.csv', '2026-07-19')))
 
 
 def main():

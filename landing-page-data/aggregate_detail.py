@@ -83,6 +83,23 @@ def parse_csv(filepath):
         print(f"解析CSV失败 {filepath}: {e}")
     return data
 
+def quarter_targets(row):
+    """读取四季销售和订单目标，留空的目标不当作 0。"""
+    def amount(key, integer=False):
+        raw = str(row.get(key) or '').replace('$', '').replace(',', '').replace(' ', '')
+        if not raw:
+            return None
+        value = float(raw)
+        if integer and not value.is_integer():
+            raise ValueError(f'{key} 应为整数')
+        return int(value) if integer else round(value, 2)
+
+    return [
+        {'sales': amount(f'q{i}销售金额'), 'orders': amount(f'q{i}订单数', integer=True)}
+        for i in range(1, 5)
+    ]
+
+
 def load_page_config():
     """读取页面配置"""
     config = {}
@@ -92,7 +109,7 @@ def load_page_config():
         print(f"配置文件不存在: {config_path}")
         return config
     
-    with open(config_path, 'r', encoding='utf-8') as f:
+    with open(config_path, 'r', encoding='utf-8-sig', newline='') as f:
         reader = csv.DictReader(f)
         for row in reader:
             # 字段名是中文
@@ -110,17 +127,12 @@ def load_page_config():
             else:
                 cat = url.strip('/')
             
-            config[cat] = {
-                'owner': row.get('负责人', '-').strip(),
-                'q1_traffic_goal': int(float(row.get('q1流量目标', 0) or 0)),
-                'q1_revenue_goal': int(float(str(row.get('q1销售金额', 0) or '0').replace('$', '').replace(',', '').replace(' ', ''))),
-                'q2_traffic_goal': int(float(row.get('q2流量目标', 0) or 0)),
-                'q2_revenue_goal': int(float(str(row.get('q2销售金额', 0) or '0').replace('$', '').replace(',', '').replace(' ', ''))),
-                'q3_traffic_goal': int(float(row.get('q3流量目标', 0) or 0)),
-                'q3_revenue_goal': int(float(str(row.get('q3销售金额', 0) or '0').replace('$', '').replace(',', '').replace(' ', ''))),
-                'q4_traffic_goal': int(float(row.get('q4流量目标', 0) or 0)),
-                'q4_revenue_goal': int(float(str(row.get('q4销售金额', 0) or '0').replace('$', '').replace(',', '').replace(' ', '')))
-            }
+            targets = quarter_targets(row)
+            cfg = {'owner': row.get('负责人', '-').strip(), 'targets': targets}
+            for i, target in enumerate(targets, 1):
+                cfg[f'q{i}_traffic_goal'] = int(float(row.get(f'q{i}流量目标') or 0))
+                cfg[f'q{i}_revenue_goal'] = int(target['sales'] or 0)
+            config[cat] = cfg
     
     print(f"📋 加载配置: {len(config)} 个页面")
     return config
@@ -481,6 +493,10 @@ def first_landing_bucket(tags, configured_paths):
         return path
     if path in ('/unknow', '/unknown'):
         return '@unknown'
+    if re.match(r'^/blogs?(?:/|$)', path):
+        return '@blog'
+    if re.match(r'^/(?:[0-9]+/)?checkouts?(?:/|$)', path):
+        return '@checkout'
     if '/products/' in path:
         return '@pdp'
     if path.startswith('/collections/'):
@@ -518,7 +534,7 @@ def physical_orders(orders_all, through):
 
 def weekly_operations(orders_all, page_config, weeks):
     """同一实物订单仅归一个首访入口与客单价档。跨品牌销售按商品拆分。"""
-    from brand_lookup import brand_for_order, weekly_brand_views
+    from brand_lookup import brand_for_order, product_key, weekly_brand_views, weekly_product_views
     from operations_traffic import weekly_traffic
 
     weeks = sorted(weeks, key=lambda w: w.split('_')[1])
@@ -526,8 +542,14 @@ def weekly_operations(orders_all, page_config, weeks):
         'bands': ORDER_BANDS,
         'weeks': {week: [] for week in weeks},
         'brands': {week: [] for week in weeks},
+        'products': {week: [] for week in weeks},
         'views': weekly_brand_views(weeks),
+        'productViews': {
+            week: [[r['brand'], r['type'], r['sku'], r['views']] for r in rows]
+            for week, rows in weekly_product_views(weeks).items()
+        },
         'owners': {slug: cfg['owner'] for slug, cfg in page_config.items()},
+        'targets': {slug: cfg.get('targets') or quarter_targets({}) for slug, cfg in page_config.items()},
         'traffic': weekly_traffic(weeks, page_config),
     }
     if not weeks:
@@ -540,28 +562,45 @@ def weekly_operations(orders_all, page_config, weeks):
     paths = {path: slug for slug in page_config for path in page_paths(slug)}
     pages = defaultdict(lambda: [0, 0])
     brands = defaultdict(lambda: [0, 0])
+    combinations = defaultdict(lambda: [0, defaultdict(int)])
     for day, tags, items in physical_orders(orders_all, max(day_to_week)):
         week = day_to_week.get(day)
         if not week:
             continue
         net = sum(items.values())
         page = first_landing_bucket(tags, paths)
-        entry = pages[week, page, bisect_right(ORDER_BOUNDS, net)]
+        band = bisect_right(ORDER_BOUNDS, net)
+        entry = pages[week, page, band]
         entry[0] += 1
         entry[1] += net
         by_brand = defaultdict(int)
+        by_product = defaultdict(int)
         for title, cents in items.items():
             if cents:
-                by_brand[brand_for_order(title, day)] += cents
+                brand = brand_for_order(title, day)
+                by_brand[brand] += cents
+                kind, sku = product_key(title)
+                by_product[brand, kind, sku] += cents
         for brand, cents in by_brand.items():
             if cents:
                 entry = brands[week, brand]
                 entry[0] += int(cents > 0)
                 entry[1] += cents
+        # 同组合的多笔订单合并，保留各商品净额。前端每个组合只计一次订单数，
+        # 可跨品牌、品类和 SKU 筛选，无需向浏览器传递订单号或原始商品标题。
+        signature = tuple(sorted(key for key, cents in by_product.items() if cents))
+        entry = combinations[week, page, band, signature]
+        entry[0] += 1
+        for key in signature:
+            entry[1][key] += by_product[key]
     for (week, page, band), (orders, cents) in sorted(pages.items()):
         result['weeks'][week].append(dict(page=page, band=band, orders=orders, sales=cents / 100))
     for (week, brand), (orders, cents) in sorted(brands.items()):
         result['brands'][week].append(dict(brand=brand, orders=orders, sales=cents / 100))
+    for (week, page, band, signature), (orders, totals) in sorted(combinations.items()):
+        items = [dict(brand=brand, type=kind, sku=sku, sales=totals[brand, kind, sku] / 100)
+                 for brand, kind, sku in signature]
+        result['products'][week].append(dict(page=page, band=band, orders=orders, items=items))
     return result
 
 
@@ -968,7 +1007,9 @@ def aggregate_week(category, week_folder):
 
 def main():
     # 加载配置
-    page_config = load_page_config()
+    plan = load_page_config()
+    # 分类页沿用原配置，避免每页每周重复嵌入经营周报的四季目标。
+    page_config = {slug: {k: v for k, v in cfg.items() if k != 'targets'} for slug, cfg in plan.items()}
     print(f"📋 加载配置: {len(page_config)} 个页面")
     
     # 加载全部订单
@@ -1073,7 +1114,7 @@ def main():
         # Keep the growing dashboard payload compact without changing its data.
         json.dump(output, f, ensure_ascii=False, separators=(',', ':'))
 
-    operations = weekly_operations(orders_all, page_config, weeks)
+    operations = weekly_operations(orders_all, plan, weeks)
     with (BASE_PATH / 'operations_data.json').open('w', encoding='utf-8') as f:
         json.dump(operations, f, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     

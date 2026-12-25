@@ -61,6 +61,34 @@ class BrandLookupTests(unittest.TestCase):
         self.assertEqual(list(brands.weekly_brand_views(
             ['w50_2026-12-07', WEEK, WEEK, 'w51_2026-12-15'])), [WEEK])
 
+    def test_product_keys_keep_variants_and_mask_uncertain_codes(self):
+        for title, expected in [
+            (' a599k - variant', ('a', 'A599K')),
+            ('T507V', ('t', 'T507V')),
+            ('F2319a model', ('f', 'F2319A')),
+            ('F5312-T155cm product', ('f', 'F5312')),
+            ('A599 / T665', ('a', '编码待核')),
+            ('F520 shared code', ('f', '编码待核')),
+            ('Item with no code', ('other', '编码待核')),
+        ]:
+            with self.subTest(title=title):
+                self.assertEqual(brands.product_key(title), expected)
+
+    def test_all_product_views_reconcile_and_never_include_titles(self):
+        rows = ('A599 standard,5,100\nA599 second link,8,80\na599k variant,3,20\n'
+                'F520 ambiguous,7,99\nNo code,4,100\nShipping Protection,55,8\n')
+        by_brand = self.write(HEADER + rows)
+        detail = brands.weekly_product_views(['w50_2026-12-07', WEEK])
+        self.assertEqual(list(detail), [WEEK])
+        self.assertCountEqual(detail[WEEK], [
+            dict(brand='Climax Doll', type='a', sku='A599', views=13),
+            dict(brand='Climax Doll', type='a', sku='A599K', views=3),
+            dict(brand='品牌待核', type='f', sku='编码待核', views=7),
+            dict(brand='品牌待核', type='other', sku='编码待核', views=4),
+        ])
+        for name, views in by_brand[WEEK].items():
+            self.assertEqual(sum(row['views'] for row in detail[WEEK] if row['brand'] == name), views)
+
     def test_missing_or_bad_metric_is_not_zero(self):
         self.assertEqual(brands.weekly_brand_views([WEEK]), {})
         for data in ['', HEADER, '商品名称,活跃用户\nA499,1\n',
@@ -68,7 +96,9 @@ class BrandLookupTests(unittest.TestCase):
                      HEADER + ',100,3\n', HEADER + 'A499,NaN,3\n']:
             with self.subTest(content=data):
                 self.assertEqual(self.write(data), {})
+                self.assertEqual(brands.weekly_product_views([WEEK]), {})
         self.assertEqual(self.write(HEADER + 'A499,0,1\n'), {WEEK: {}})
+        self.assertEqual(brands.weekly_product_views([WEEK]), {WEEK: []})
 
     def test_reject_mislabeled_or_segmented_exports(self):
         data = ('# 媒体资源：linkdolls-new - GA4\n# 所有用户\n'

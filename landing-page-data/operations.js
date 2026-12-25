@@ -1,384 +1,621 @@
 'use strict';
-
-// Money is summed as integer cents. Dates are ISO Mondays and are shifted in UTC.
-const buckets = {'@pdp':'商品详情页', '@collection':'未配置的分类页', '@other':'其他入口', '@unknown':'入口待核'};
-const isNum = Number.isFinite;
-const unique = list => [...new Set(list)];
-const sum = (rows, get) => rows.reduce((n,row) => n + get(row), 0);
-const ratio = (n,d) => isNum(n) && d > 0 ? n / d : null;
-const diff = (n,p) => isNum(n) && isNum(p) ? n - p : null;
-const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, ch => ({
-  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-})[ch]);
-const count = n => isNum(n) ? n.toLocaleString('en-US') : '—';
-const money = n => isNum(n) ? n.toLocaleString('en-US',{style:'currency',currency:'USD'}) : '—';
-const pct = n => isNum(n) ? (100*n).toFixed(2)+'%' : '—';
-const point = n => isNum(n) ? (100*n).toFixed(2)+' 个百分点' : '—';
-const ownerName = o => o ? o[0].toUpperCase()+o.slice(1) : '—';
-const pageName = key => buckets[key] || (key === 'linkdolls.com' ? '首页' :
-  key.replace(/-/g,' ').replace(/\b\w/g,s=>s.toUpperCase()).replace(/\b(Bbw|Usa|Ros)\b/g,s=>s.toUpperCase()));
-const iso = w => w.slice(4);
-const moveDate = (w,days) => new Date(Date.parse(iso(w)) + days*86400000).toISOString().slice(0,10);
-const shortDate = (w,days=0) => moveDate(w,days).slice(5).replace('-','/');
-const weekLabel = w => w.slice(0,3).toUpperCase();
-const periodLabel = ws => ws.length ? `${shortDate(ws[0])}–${shortDate(ws.at(-1),6)}` : '暂无完整周期';
-function periods(weeks,end,span) {
-  const before = weeks.filter(w => iso(w) <= iso(end));
-  function block(offset) {
-    const ws = before.slice(-(offset+span), offset ? -offset : undefined);
-    return ws.length===span && ws.every((w,i)=>iso(w)===moveDate(end,7*(i+1-span-offset))) ? ws : [];
-  }
-  return {now:block(0), prev:block(span), trend:before.slice(-12)};
+const entryLabels={'@pdp':'商品详情页','@collection':'未配置的分类页','@blog':'博客','@checkout':'直接进入结账','@other':'其他入口','@unknown':'入口待核'};
+const types={a:'臀部',b:'胸部',d:'假阳具',f:'完整娃',h:'头部',l:'腿部',m:'男性',p:'内部',t:'躯干',v:'足踝',other:'其他品类'};
+const dimensions={page:'首次着陆页',owner:'负责人',band:'客单价区间',type:'品类',brand:'品牌',sku:'商品编码'};
+const selling=['sales','orders','avg'], visitKeys=['sessions','addToCart','checkout','purchase','reachedAndCompleted'];
+const rates={cartRate:['addToCart','sessions'], reachRate:['checkout','sessions'], finish:['reachedAndCompleted','checkout'], visitRate:['purchase','sessions']};
+const names={sales:'商品净销售额',orders:'实物订单',avg:'客单价',sessions:'访问次数',cartRate:'加购率',reachRate:'到达结账率',finish:'结账完成率',visitRate:'成交访问率',views:'详情页浏览',addToCart:'加购访问',checkout:'到达结账',purchase:'完成结账',reachedAndCompleted:'当次到达且完成',yield:'每千次浏览销售额',large:'千元大单销售额',regular:'低于千元销售额',share:'销售占比'};
+const productDims=['brand','type','sku'];
+const valid=Number.isFinite;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+const ratio=(a,b)=>valid(a)&&b>0?a/b:null;
+const subtract=(a,b)=>valid(a)&&valid(b)?a-b:null;
+const unique=xs=>[...new Set(xs)];
+const sum=(xs,f)=>xs.reduce((s,r)=>s+f(r),0);
+const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
+const num=new Intl.NumberFormat('en-US',{maximumFractionDigits:1});
+const money=n=>valid(n)?dollars.format(n):'—';
+const count=n=>valid(n)?num.format(n):'—';
+const percent=n=>valid(n)?(n*100).toFixed(2)+'%':'—';
+const metricFormat=(k,n)=>['sales','avg','large','regular','yield'].includes(k)?money(n):k in rates||k==='share'?percent(n):count(n);
+const tone=n=>!valid(n)||!n?'muted':n>0?'up':'down';
+function signed(k,n) {
+  if(!valid(n)) return '—';
+  const unit=k in rates ? (Math.abs(n)*100).toFixed(2)+' 个百分点' : metricFormat(k,Math.abs(n));
+  return (n>1e-8?'+':n< -1e-8?'−':'')+unit;
 }
-function sales(rows) {
-  const orders = sum(rows,r=>r.orders);
-  const cents = sum(rows,r=>Math.round(r.sales*100));
-  return {orders, sales:cents/100, avg:ratio(cents/100,orders)};
+const delta=(k,n)=>`<span class="${tone(n)}">${signed(k,n)}</span>`;
+function versus(k,a,b) {
+  if(!valid(a)||!valid(b))return '—';
+  if(k in rates)return delta(k,a-b);
+  if(b<=0)return a===b?'持平':delta(k,a-b);
+  return delta('share',(a-b)/b);
 }
-function traffic(db,ws,keys) {
-  const rows = ws.flatMap(w=>keys.map(k=>db.traffic[w]?.[k]));
-  const out = {};
-  for (const field of ['sessions','addToCart','checkout','purchase','reachedAndCompleted']) {
-    out[field] = rows.length && rows.every(r=>isNum(r?.[field])) ? sum(rows,r=>r[field]) : null;
+function dimName(key,metric) {return key==='page'&&isTraffic(metric)?'访问入口':dimensions[key]}
+function pretty(db,d,key){
+  if(d==='page')return entryLabels[key]??(key==='linkdolls.com'?'首页':key.replaceAll('-',' ').replace(/\b\w/g,s=>s.toUpperCase()).replace(/\b(Bbw|Usa|Ros)\b/g,s=>s.toUpperCase()));
+  if(d==='owner')return key==='@unassigned'?'未分配负责人':key.charAt(0).toUpperCase()+key.slice(1);
+  if(d==='type')return types[key]??key;
+  if(d==='band')return db.bands[Number(key)];
+  return key;
+}
+const ownerOf=(db,page)=>db.owners[page]||'@unassigned';
+const iso=w=>w.slice(4), wk=w=>w.slice(0,3).toUpperCase();
+const day=(w,n=0)=>new Date(Date.parse(iso(w))+n*86400000);
+const stamp=(w,n=0)=>day(w,n).toISOString().slice(0,10);
+const md=(w,n=0)=>stamp(w,n).slice(5).replace('-','/');
+const range=ws=>ws.length?md(ws[0])+'–'+md(ws.at(-1),6):'暂无完整周期';
+function periods(weeks,end,span){
+  const index=new Map(weeks.map(w=>[iso(w),w]));
+  const interval=(length,offset)=>Array.from({length},(_,i)=>index.get(stamp(end,(i+1-offset-length)*7))||null);
+  const full=ws=>ws.every(Boolean)?ws:[];
+  const trend=interval(Math.max(12,span*2),0);
+  return {now:full(interval(span,0)),prev:full(interval(span,span)),base:full(interval(8,span)),trend:trend.slice(trend.findIndex(Boolean))};
+}
+const isTraffic=k=>visitKeys.includes(k)||k in rates;
+const isProduct=f=>productDims.some(d=>f[d]!==undefined);
+const canTraffic=f=>!isProduct(f)&&f.band===undefined;
+const canViews=f=>!f.page&&!f.owner&&f.band===undefined;
+const showFor=(k,f)=>isTraffic(k)?canTraffic(f):k==='views'?canViews(f):true;
+function availableDims(k,f){
+  const dims=isTraffic(k)?['page','owner']:k==='views'?['brand','type','sku']:Object.keys(dimensions);
+  return dims.filter(d=>f[d]===undefined && !(d==='owner'&&f.page));
+}
+function paths(db,f){
+  return f.page?[f.page]:[...Object.keys(db.owners),...Object.keys(entryLabels)].filter(p=>!f.owner||ownerOf(db,p)===f.owner);
+}
+function calendarGoal(db,ws,f,k,plan=1){
+  if(!ws.length||!canTraffic(f)||!['sales','orders'].includes(k))return null;
+  const site=!f.page&&!f.owner;
+  if(site&&k!=='sales')return null;
+  const keys=site?[]:paths(db,f);
+  if(!site&&(!keys.length||keys.some(p=>!db.targets[p])))return null;
+  let total=0;
+  for(const w of ws)for(let i=0;i<7;i++){
+    const date=day(w,i), y=date.getUTCFullYear(), m=date.getUTCMonth();
+    if(y!==2026)return null;
+    if(site)total+=(plan===2?800000:600000)/12/new Date(Date.UTC(y,m+1,0)).getUTCDate();
+    else {
+      const q=Math.floor(m/3);
+      const days=(Date.UTC(y,(q+1)*3,1)-Date.UTC(y,q*3,1))/86400000;
+      for(const key of keys){
+        const target=db.targets[key]?.[q]?.[k];
+        if(!valid(target))return null;
+        total+=target/days;
+      }
+    }
   }
-  out.cartRate = ratio(out.addToCart,out.sessions);
-  out.visitRate = ratio(out.purchase,out.sessions);
-  out.finish = ratio(out.reachedAndCompleted,out.checkout);
+  return total>0?total:null;
+}
+function reference(db,ws,f,k,plan,baseline){
+  const goal=calendarGoal(db,ws,f,k,plan);
+  if(goal!=null)return {value:goal,label:f.page||f.owner?'季度目标折算':`T${plan} 参考`,goal:true};
+  const avg=baseline?.[k];
+  const value=valid(avg)?(k==='avg'||k in rates||k==='yield'?avg:avg*ws.length/8):null;
+  return {value,label:valid(value)?'前 8 周参考':'参考不足',goal:false};
+}
+// Aggregate orders once per basket and group. Sales belong only to selected lines.
+// Shopify session counts and GA4 product views are independent, never cross-joined.
+function collect(db,ws,f={},dim=''){
+  const out=new Map();
+  if(!ws.length)return out;
+  const hasViews=canViews(f)&&(!dim||productDims.includes(dim))&&ws.every(w=>db.productViews[w]!=null);
+  const hasTraffic=canTraffic(f)&&(!dim||['page','owner'].includes(dim));
+  function group(id){
+    if(!out.has(id)){
+      const obj={orders:0,cents:0,big:0,largeOrders:0,views:hasViews?0:null};
+      for(const field of visitKeys)obj[field]=hasTraffic?0:null;
+      out.set(id,obj);
+    }
+    return out.get(id);
+  }
+  if(!dim)group('');
+  if(dim==='band')db.bands.forEach((_,i)=>group(String(i)));
+  if(hasTraffic){
+    const keys=!f.owner&&!f.page&&!dim?['@site']:paths(db,f);
+    for(const page of keys){
+      const acc=group(dim==='page'?page:dim==='owner'?ownerOf(db,page):'');
+      for(const w of ws){
+        const row=db.traffic[w]?.[page];
+        for(const field of visitKeys)acc[field]=valid(acc[field])&&valid(row?.[field])?acc[field]+row[field]:null;
+      }
+    }
+  }
+  for(const w of ws){
+    for(const order of db.products[w]){
+      const owner=ownerOf(db,order.page);
+      if((f.page&&f.page!==order.page)||(f.owner&&f.owner!==owner)||(f.band!==undefined&&Number(f.band)!==order.band))continue;
+      const parts=new Map();
+      for(const item of order.items){
+        if((f.brand&&f.brand!==item.brand)||(f.type&&f.type!==item.type)||(f.sku&&f.sku!==item.sku))continue;
+        const key=!dim?'':dim==='page'?order.page:dim==='band'?String(order.band):dim==='owner'?owner:item[dim];
+        parts.set(key,(parts.get(key)||0)+Math.round(item.sales*100));
+      }
+      for(const [key,cents] of parts){
+        const g=group(key);
+        g.orders+=cents>0?order.orders:0;
+        g.cents+=cents;
+        if(order.band>=3){g.big+=cents;g.largeOrders+=cents>0?order.orders:0}
+      }
+    }
+    if(hasViews){
+      if((!dim||dim==='brand')&&!f.type&&!f.sku){
+        for(const [b,n] of Object.entries(db.views[w]||{}))if(!f.brand||b===f.brand)group(dim?b:'').views+=n;
+      }else{
+        for(const [brand,type,sku,n] of db.productViews[w]){
+          if((f.type&&f.type!==type)||(f.brand&&f.brand!==brand)||(f.sku&&f.sku!==sku))continue;
+          group(dim==='type'?type:dim==='sku'?sku:dim==='brand'?brand:'').views+=n;
+        }
+      }
+    }
+  }
+  for(const g of out.values()){
+    g.sales=g.cents/100;g.large=g.big/100;g.regular=(g.cents-g.big)/100;
+    g.avg=ratio(g.sales,g.orders);
+    g.yield=ratio(g.sales*1000,g.views);
+    for(const [key,[num,den]] of Object.entries(rates))g[key]=ratio(g[num],g[den]);
+  }
   return out;
 }
-function metrics(db,ws,scope) {
-  const {page,owner} = scope;
-  const keys = page ? [page] : Object.keys(db.owners).filter(k=>!owner||db.owners[k]===owner);
-  const site = !owner && !page;
-  const rows = ws.flatMap(w=>db.weeks[w]).filter(r=>site || keys.includes(r.page));
-  const all = sales(rows);
-  const large = sales(rows.filter(r=>r.band>=3));
-  const regular = sales(rows.filter(r=>r.band<3));
-  const pages = [...keys, ...(site ? Object.keys(buckets) : [])].map(key=>{
-    const value = sales(rows.filter(r=>r.page===key));
-    return {key,name:pageName(key),owner:ownerName(db.owners[key]),...value,
-      ...traffic(db,ws,[key]),share:ratio(value.sales,all.sales)};
-  });
-  const price = db.bands.map((name,key)=>{
-    const value = sales(rows.filter(r=>r.band===key));
-    return {key,name,...value,share:ratio(value.sales,all.sales),orderShare:ratio(value.orders,all.orders)};
-  });
-  return {...all,large,regular,share:ratio(large.sales,all.sales),pages,price,
-    traffic:traffic(db,ws,site ? ['@site'] : keys)};
+const total=(db,ws,f)=>collect(db,ws,f).get('')||null;
+function separated(a,b) {
+  if(!a||!b||!valid(a.avg)||!valid(b.avg))return null;
+  const volume=Math.round((a.orders-b.orders)*b.avg*100);
+  return {volume:volume/100,price:(a.cents-b.cents-volume)/100};
 }
-function brands(db,ws,names) {
-  const rows = ws.flatMap(w=>db.brands[w]);
-  const total = sales(rows);
-  const complete = ws.length && ws.every(w=>db.views[w]!=null);
-  return names.map(key=>{
-    const views = complete ? sum(ws,w=>db.views[w][key]??0) : null;
-    const value = sales(rows.filter(r=>r.brand===key));
-    return {key,name:key,...value,views,share:ratio(value.sales,total.sales),
-      yield:ratio(value.sales*1000,views)};
+function breakdown(db,win,f,dim,k,plan){
+  if(!win.now.length)return [];
+  const now=collect(db,win.now,f,dim),prev=collect(db,win.prev,f,dim),base=collect(db,win.base,f,dim);
+  const fallback=ws=>ws.length?{sales:0,orders:0,avg:null,large:0,regular:0,views:canViews(f)&&productDims.includes(dim)&&ws.every(w=>db.productViews[w]!=null)?0:null}:null;
+  const nil=fallback(win.now),old=fallback(win.prev),normal=fallback(win.base);
+  // Dormant items can still fall short of the eight-week benchmark.
+  const historical=[...base.keys()].filter(key=>base.get(key)[k]>0);
+  const keys=unique([...now.keys(),...prev.keys(),...historical]);
+  return keys.map(key=>{
+    const a=now.get(key)||{...nil},b=prev.get(key)||(old?{...old}:null);
+    const label=pretty(db,dim,key);
+    const ref=reference(db,win.now,{...f,[dim]:key},k,plan,base.get(key)||normal);
+    return {key,label,a,b,now:a[k],before:b?.[k],change:subtract(a[k],b?.[k]),ref,short:subtract(a[k],ref.value)};
   });
 }
-function compare(rows,prev) {
-  const prior = new Map((prev||[]).map(r=>[r.key,r]));
-  return rows.map(r=>{
-    const p = prior.get(r.key);
-    return {...r,prev:p,delta:p ? Math.round((r.sales-p.sales)*100)/100 : null,
-      ordersDiff:diff(r.orders,p?.orders),viewsDiff:diff(r.views,p?.views),
-      sessionsDiff:diff(r.sessions,p?.sessions),shareDiff:diff(r.share,p?.share)};
-  });
-}
-function buildReport(db,ws,tab,scope) {
-  const active = tab==='brand' ? {} : scope;
-  const a = metrics(db,ws.now,active), b = ws.prev.length ? metrics(db,ws.prev,active) : null;
-  const report = {a,b,pages:compare(a.pages,b?.pages),price:compare(a.price,b?.price)};
-  if (tab==='brand') {
-    const names = unique([...ws.now,...ws.prev].flatMap(w=>[
-      ...Object.keys(db.views[w]||{}), ...db.brands[w].map(r=>r.brand)]));
-    report.brands=compare(brands(db,ws.now,names),b && brands(db,ws.prev,names));
-  }
-  return report;
-}
-function change(n,fmt=money) {
-  if (!isNum(n)) return '<span class="muted">—</span>';
-  const sign = n>0 ? '+' : n<0 ? '−' : '';
-  return `<span class="${n>0?'up':n<0?'down':'neutral'}">${sign}${fmt(Math.abs(n))}</span>`;
-}
-function relative(n,p) {
-  if (!isNum(n)||!isNum(p)) return '上期无可比数据';
-  return `较上期 ${p>0 ? change((n-p)/p,pct) : (n===0?'持平':'上期为 0')}`;
-}
-function card(name,v,note) {
-  return `<div class="card"><div class="name">${name}</div><div class="value">${v}</div><small>${note}</small></div>`;
-}
-function cards({a,b,brands},tab) {
-  const main = card('商品净销售额',money(a.sales),relative(a.sales,b?.sales))+
-    card('实物订单',count(a.orders),b ? `较上期 ${change(a.orders-b.orders,count)} 单`:'缺少完整上期');
-  if (tab==='brand') {
-    const complete = brands.length>0 && brands.every(r=>isNum(r.views));
-    const views = complete ? sum(brands,r=>r.views) : null;
-    const previous = b && brands.length && brands.every(r=>isNum(r.prev?.views)) ? sum(brands,r=>r.prev.views) : null;
-    return main + card('商品详情页浏览',count(views),relative(views,previous))+
-      card('每千次浏览销售额',money(ratio(1000*a.sales,views)),'全部商品详情页 · 美元');
-  }
-  return main + card('客单价',money(a.avg),a.orders ? relative(a.avg,b?.avg) : '本期无实物订单')+
-    card('千元大单销售占比',pct(a.share),`≥ $1,000 · ${a.large.orders} 单 · ${money(a.large.sales)}`);
-}
-function chart(trend,end,span) {
-  const max = Math.max(1,...trend.map(r=>r.sales));
-  const step = max>1000?1000:max>100?100:10;
-  const top = Math.ceil(max/(2*step))*2*step;
-  return `<section class="block"><div class="head"><h2>每周销售构成</h2><div class="legend">
-    <span><i class="dot"></i>低于 $1,000</span><span><i class="dot teal"></i>$1,000 及以上</span></div></div>
-    <div class="plot">${[0,0.5,1].map(n=>`<div class="rule" style="bottom:${n*100}%"><span>$${count(top*n)}</span></div>`).join('')}
-    ${trend.map(r=>`<button class="column ${iso(r.w)>=moveDate(end,-7*(span-1))?'current':''}" data-week="${r.w}" aria-label="查看 ${weekLabel(r.w)}，${r.orders} 单，${money(r.sales)}">
-      <span class="stack" style="height:${100*r.sales/top}%"><i class="base" style="height:${(1-(r.share||0))*100}%"></i><i class="teal" style="height:${(r.share||0)*100}%"></i></span>
-      <span class="wk">${weekLabel(r.w)}</span><span class="tip">${periodLabel([r.w])} · ${r.orders} 单<br>销售 ${money(r.sales)}<br>大单 ${money(r.large.sales)}</span></button>`).join('')}</div>
-    <p class="foot">点击柱形查看该周数据，蓝色周次为当前统计范围。</p></section>`;
-}
-function changes({a,b,pages,price},scope) {
-  const most = rows => rows.filter(r=>r.delta).sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta))[0];
-  const signal = (tab,label,r) => r ? `<button class="signal" data-jump="${tab}" data-find="${tab==='landing'?escapeHTML(r.name):''}">
-    <span class="item"><small>${label}</small>${escapeHTML(r.name)}</span>
-    <strong>${change(r.delta)}</strong><span class="muted">›</span></button>` : '';
-  const both = b ? `<button class="signal" data-jump="price"><span class="item"><small>剔除千元大单后</small>低于 $1,000 的订单</span>
-    <strong>${change(diff(a.regular.sales,b.regular.sales))}</strong><span class="muted">›</span></button>` : '';
-  return `<section class="block"><div class="head"><h2>销售变化从哪来</h2>${b?change(a.sales-b.sales):''}</div>
-    <p>与上期相比，各维度单独看销售额增减。</p>
-    ${b ? signal('landing',scope.page?'所选着陆页':'变动最大的入口',most(pages))+
-      signal('price','变动最大的客单价段',most(price))+both : '<p class="foot">暂无完整上期，无法比较。</p>'}</section>`;
-}
-function funnel({a,b}) {
-  const x=a.traffic,y=b?.traffic;
-  const lines=[
-    ['访问','sessions'],['有加购的访问','addToCart'],['到达结账的访问','checkout'],
-    ['完成结账的访问','purchase'],['当次到达且完成结账','reachedAndCompleted']
-  ];
-  const outRate = (v,f) => f==='sessions'?null:ratio(v?.[f],v?.[f==='reachedAndCompleted'?'checkout':'sessions']);
-  return `<section class="block"><div class="head"><h2>访问与结账</h2><p>Shopify 原始访问 · 未按地区或异常流量过滤</p></div>
-    <div class="scroll"><table><thead><tr><th>访问行为</th><th>本期</th><th>上期</th><th>变化量</th><th>本期比率</th><th>比率变化</th></tr></thead><tbody>
-    ${lines.map(([label,key])=>`<tr><td>${label}${key==='reachedAndCompleted'?'<small>占到达结账访问的比例</small>':''}</td><td>${count(x[key])}</td><td>${count(y?.[key])}</td>
-      <td>${change(diff(x[key],y?.[key]),count)}</td><td>${pct(outRate(x,key))}</td><td>${change(diff(outRate(x,key),outRate(y,key)),point)}</td></tr>`).join('')}
-    </tbody></table></div><p class="foot">前四行以访问总数为基准，最后一行看当次结账完成率。各行为可重叠，用户也可直接进入结账。缺少页面或周数据时，对应指标留空。</p></section>`;
-}
-function csvText(rows) {
-  return '\ufeff'+rows.map(row=>row.map(v=>{
-    const value = typeof v==='string' && /^[\s]*[=+\-@]/.test(v) ? "'"+v : v;
-    return '"'+String(value??'').replaceAll('"','""')+'"';
+function csvText(rows){
+  return '\ufeff'+rows.map(row=>row.map(value=>{
+    const v=typeof value==='string'&&/^\s*[=+\-@]/.test(value)?"'"+value:value;
+    return '"'+String(v??'').replaceAll('"','""')+'"';
   }).join(',')).join('\r\n');
 }
-const columns = {
-  landing:[['name','首次着陆页'],['owner','负责人'],['sales','销售额',money],['delta','销售增减',money],
-    ['orders','订单'],['ordersDiff','订单增减'],['avg','客单价',money],['sessions','访问'],['sessionsDiff','访问增减'],
-    ['addToCart','加购访问'],['checkout','到达结账'],['purchase','完成结账'],['visitRate','完成 / 访问',pct]],
-  brand:[['name','品牌'],['views','详情页浏览'],['viewsDiff','浏览增减'],['orders','订单'],['ordersDiff','订单增减'],
-    ['sales','销售额',money],['delta','销售增减',money],['share','销售占比',pct],['yield','每千次浏览销售额',money]],
-  price:[['name','整单价格'],['orders','订单'],['ordersDiff','订单增减'],['orderShare','订单占比',pct],
-    ['sales','销售额',money],['delta','销售增减',money],['share','销售占比',pct],['shareDiff','占比变化',point],['avg','客单价',money]]
-};
-const labels = {overview:'经营总览',landing:'首次着陆页',brand:'品牌表现',price:'客单价区间'};
-const isDelta = key => key==='delta'||key.endsWith('Diff');
-const rowFormat = (r,key,fmt=count) => {
-  if (key==='name'||key==='owner') return escapeHTML(r[key]);
-  if (isDelta(key)) return change(r[key],fmt);
-  return (key==='share' && isNum(r[key]) ? `<span class="bar"><i style="width:${Math.min(100,Math.max(0,r[key]*100))}%"></i></span>`:'')+fmt(r[key]);
-};
-function tableRows(rows,tab,sorting,filter,search) {
-  const match = search.toLowerCase().trim();
-  const selected = rows.filter(r=>(!match||[r.name,r.key,r.owner].join(' ').toLowerCase().includes(match)) &&
-    (!filter || (filter==='drop' && r.delta<0) || (filter==='gain' && r.delta>0) ||
-     (filter==='none' && !r.orders && (tab==='brand'?r.views:r.sessions)>0)));
-  const {key,dir}=sorting;
-  if (key) selected.sort((a,b)=>{
-    if (a[key]==null || b[key]==null) return (a[key]==null)-(b[key]==null);
-    return dir*(typeof a[key]==='string' ? a[key].localeCompare(b[key],'zh') : a[key]-b[key]);
-  });
-  return selected;
+
+function metricLabel(k,f){
+  return k==='avg'&&isProduct(f)?'每单所选商品金额':names[k];
 }
-function renderTable(rows,tab,sorting) {
-  const cols=columns[tab];
-  const heading=cols.map(([k,name])=>{
-    const is = sorting.key===k;
-    const dir = is ? sorting.dir===1?'ascending':'descending' : 'none';
-    return `<th aria-sort="${dir}"><button data-sort="${k}">${name} ${is?sorting.dir===1?'↑':'↓':'↕'}</button></th>`;
+function lines(points){
+  let start=true;
+  return points.map(p=>{
+    if(!p){start=true;return ''}
+    const cmd=start?'M':'L';start=false;
+    return cmd+p[0].toFixed(2)+','+p[1].toFixed(2);
+  }).join(' ');
+}
+function spark(series){
+  const good=series.filter(valid);
+  if(!good.length)return '';
+  const min=Math.min(...good),max=Math.max(...good);
+  const coord=series.map((v,i)=>valid(v)?[3+84*i/Math.max(1,series.length-1),max===min?13:24-21*(v-min)/(max-min)]:null);
+  const last=coord.at(-1);
+  return `<svg viewBox="0 0 90 28" class="spark" aria-hidden="true"><path d="${lines(coord)}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>${last?`<circle cx="${last[0]}" cy="${last[1]}" r="2.7" fill="currentColor"/>`:''}</svg>`;
+}
+const pick=(k,active)=>`data-metric="${k}" aria-pressed="${active===k}"`;
+function referenceText(k,v,ref){
+  if(!valid(v)||!valid(ref.value))return '<span class="muted">暂无可比数据</span>';
+  if(ref.goal)return `<b class="${v>=ref.value?'up':'down'}">${percent(v/ref.value)}</b> 达成`;
+  if(v===ref.value)return '持平';
+  return `<b class="${tone(v-ref.value)}">${v>ref.value?'高于':'低于'}参考</b>`;
+}
+function crossCheck(ctx){
+  const {db,win,f}=ctx;
+  if(!f.sku||f.sku==='编码待核'||canViews(f))return '';
+  const scope={sku:f.sku},now=total(db,win.now,scope),prior=total(db,win.prev,scope);
+  if(!valid(now.views))return '';
+  return `<button class="crosscheck" data-sku-site>
+    <b>${esc(f.sku)} 全站表现</b>
+    <span>详情页浏览 ${count(prior?.views)} → ${count(now.views)}</span>
+    <span>订单 ${count(prior?.orders)} → ${count(now.orders)}</span>
+    <span>销售额 ${money(prior?.sales)} → ${money(now.sales)}</span>
+    <strong>查看全站趋势 ›</strong></button>`;
+}
+function changeSummary(volume,price){
+  if(!volume&&!price)return '两项影响均为零。';
+  const major=Math.abs(volume)>=Math.abs(price)?'订单量':'客单价';
+  if(!volume||!price)return `销售额变化来自${major}。`;
+  if(volume*price>0)return `两项都在${volume>0?'增长':'下降'}，${major}的影响${Math.abs(volume)===Math.abs(price)?'与另一项相同':'更大'}。`;
+  const loss=volume<0?'订单减少':'客单价下降';
+  const gain=volume>0?'订单增加':'客单价上升';
+  const pct=Math.round(Math.abs(Math.max(volume,price)/Math.min(volume,price))*1000)/10;
+  return pct>100?`${gain}带来的增量超过了${loss}的影响。`:`${gain}抵消了${loss}造成的 ${pct}% 降幅。`;
+}
+function indicators(ctx){
+  const {a,b,f,k,trend,refs}=ctx;
+  const cards=selling.map(key=>{
+    const ref=refs[key],v=a[key];
+    return `<button class="tile" ${pick(key,k)}>
+      <span class="title">${metricLabel(key,f)}<i></i></span>
+      <span class="number">${metricFormat(key,v)}${spark(trend.slice(-12).map(p=>p?.[key]))}</span>
+      <span class="comparison">环比 ${versus(key,v,b?.[key])}<span>上期 ${metricFormat(key,b?.[key])}</span></span>
+      <span class="target">${ref.label} ${metricFormat(key,ref.value)}<span>${referenceText(key,v,ref)}</span></span>
+    </button>`;
   }).join('');
-  const body=rows.map(r=>`<tr>${cols.map(([k,,fmt])=>{
-    let content=rowFormat(r,k,fmt);
-    if (tab==='landing' && k==='name' && !r.key.startsWith('@'))
-      content = `<button class="link" data-page="${escapeHTML(r.key)}">${content} ↗</button>`;
-    if (['sales','orders','views','sessions'].includes(k) && isNum(r.prev?.[k]))
-      content+=`<small>上期 ${(fmt||count)(r.prev[k])}</small>`;
-    return `<td>${content}</td>`;
-  }).join('')}</tr>`).join('');
-  return `<table><thead><tr>${heading}</tr></thead><tbody>${body||`<tr><td colspan="${cols.length}">没有符合条件的数据</td></tr>`}</tbody></table>`;
+  const keys=['sessions','cartRate','reachRate','finish','visitRate','views'].filter(key=>showFor(key,f));
+  const strip=keys.map(key=>`<button ${pick(key,k)}><span>${names[key]}</span><strong>${metricFormat(key,a[key])}</strong>
+    <small>${versus(key,a[key],b?.[key])}</small></button>`).join('');
+  return `<div class="tiles">${cards}</div>${strip?`<div class="strip ${keys.length===1?'narrow':''}">${strip}</div>`:''}${crossCheck(ctx)}`;
 }
-function tablePanel(tab,{a,b,brands}) {
-  const descriptions = {
-    landing:'订单按首次进站页归属。点击页面名称，查看该页的销售趋势与加购、结账表现。',
-    brand:'含站内跳转和 Top 300 以外商品。跨品牌订单分别计数，销售额按商品行拆分。',
-    price:'按整单商品净销售额分组，下限计入该档。点击表头可按增减额排序。'
-  };
-  let note='';
-  if (tab==='brand') {
-    const pending = brands.find(r=>r.name==='品牌待核');
-    const unfilled = !brands.length || brands.some(r=>!isNum(r.views));
-    note = (unfilled ? '选定周期缺少完整商品浏览数据，相关指标暂不计算。' : '')+
-      (pending ? `品牌待核 ${count(pending.views)} 次浏览，${pending.orders} 单，${money(pending.sales)}。`:'')+
-      '浏览和订单按同一时期并列统计，无法逐次对应。';
-  } else if (tab==='price') {
-    note = `低于 $1,000 的订单共 ${a.regular.orders} 单，销售额 ${money(a.regular.sales)}`+
-      (b ? `，较上期 ${change(a.regular.sales-b.regular.sales)}。千元大单销售额较上期 ${change(a.large.sales-b.large.sales)}。`:'。');
-  } else {
-    const pending = a.pages.find(r=>r.key==='@unknown'&&r.orders);
-    note=(pending ? `入口待核 ${pending.orders} 单，${money(pending.sales)}，占本期销售额 ${pct(pending.share)}。已计入全站总额。 ` : '')+
-      '表中访问仅匹配配置路径。跨次访问的首次归属订单和完成结账的访问分别统计。';
+function axisLabel(k,n){
+  if(k in rates)return (n*100).toFixed(n<0.01?2:1)+'%';
+  const prefix=['sales','avg'].includes(k)?'$':'';
+  return prefix+(n>=10000?+(n/1000).toFixed(1)+'k':count(+n.toFixed(1)));
+}
+function lineChart(ctx){
+  const {trend,win,db,f,k,plan,base}=ctx;
+  const weeks=win.trend;
+  const values=trend.map(o=>o?.[k]);
+  const refs=weeks.map(w=>w?reference(db,[w],f,k,plan,base).value:null);
+  const measured=values.filter(valid);
+  if(!measured.length)return `<div class="missing">这个时段缺少${names[k]}数据，请换一个截止周。</div>`;
+  const m=Math.max(...measured,...refs.filter(valid),k in rates ? .0001 : 1);
+  const step=10**Math.floor(Math.log10(m/4));
+  const max=Math.ceil(m/step/4)*step*4;
+  const W=540,H=146,dx=W/weeks.length;
+  const x=i=>dx*(i+.5);
+  const y=v=>H-(v/max)*H;
+  const coords=arr=>arr.map((n,i)=>valid(n)?[x(i),y(n)]:null);
+  const path=lines(coords(values));
+  const grid=[0,1,2,3,4].map(i=>`<div class="rule" style="bottom:${i*25}%"><span>${axisLabel(k,max*i/4)}</span></div>`).join('');
+  const line=`<svg class="line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#377cf0" stop-opacity=".16"/><stop offset="1" stop-color="#377cf0" stop-opacity="0"/></linearGradient></defs>
+    ${values.every(valid)&&weeks.length>1?`<path d="${path} L${x(weeks.length-1)},${H} L${x(0)},${H} Z" fill="url(#shade)"/>`:''}
+    <path d="${lines(coords(refs))}" stroke="#cc8b27" stroke-width="1.7" stroke-dasharray="5 4" fill="none" vector-effect="non-scaling-stroke"/>
+    <path d="${path}" stroke="#2463db" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+  const dots=weeks.map((w,i)=>{
+    if(!w)return '<span class="gap"></span>';
+    const v=values[i],text=metricFormat(k,v),sel=win.now.includes(w);
+    const tip=`${wk(w)} · ${range([w])}，${names[k]} ${text}，参考 ${metricFormat(k,refs[i])}`;
+    return `<button class="hit ${sel?'now':''}" data-week="${w}" aria-label="${tip}">
+      ${valid(v)?`<i style="bottom:${100*v/max}%"></i>`:''}
+      <span class="week">${weeks.length<=12||i%2===1?wk(w):''}</span>
+      <span class="tip" style="${i<3?'left:0':i>=weeks.length-3?'right:0':'left:50%;transform:translateX(-50%)'}">${wk(w)} · ${range([w])}<br>${names[k]} <b>${text}</b><br>参考 ${metricFormat(k,refs[i])}</span>
+    </button>`;
+  }).join('');
+  return `<div class="chart"><div class="band" style="width:${100*win.now.length/weeks.length}%"></div>${grid}${line}<div class="columns">${dots}</div></div>`;
+}
+function rowButton(label,desc,val,attrs=''){
+  const tag=attrs?'button':'div';
+  return `<${tag} class="explain" ${attrs}><span><b>${esc(label)}</b><small>${esc(desc)}</small></span><strong>${val}${attrs?'<i>›</i>':''}</strong></${tag}>`;
+}
+function explain(ctx){
+  const {a,b,k,dim,f,rows}=ctx;
+  if(!b)return '<p class="missing">缺少完整上期。可查看当前数据和已有目标。</p>';
+  const d=subtract(a[k],b[k]);
+  if(!valid(d))return '<p class="missing">缺少可比数据或分母为零，不计算变化。</p>';
+  const salesChange=separated(a,b);
+  if(k==='sales'&&salesChange){
+    const {volume,price}=salesChange;
+    return `<p class="finding">${changeSummary(volume,price)}</p>`+rowButton('订单量影响',`${b.orders} → ${a.orders} 单`,delta('sales',volume),'data-metric="orders"')+
+      rowButton('客单价影响',`${money(b.avg)} → ${money(a.avg)}`,delta('sales',price),'data-metric="avg"')+
+      (f.band===undefined?`<button class="footlink" data-dim="band">低于 $1,000 销售额 ${delta('sales',a.regular-b.regular)}，$1,000 及以上 ${delta('sales',a.large-b.large)} ›</button>`:'<p>按上期客单价算订单量影响，再按本期订单量算客单价影响。</p>');
   }
-  return `<section class="block"><div class="head"><div><h2>${labels[tab]} <small id="number"></small></h2><p>${descriptions[tab]}</p></div>
-    <div class="actions">${tab==='price'?'':`<input type="search" id="search" placeholder="${tab==='brand'?'搜索品牌':'搜索页面或负责人'}" aria-label="搜索明细">`}
-      <select id="mode" aria-label="筛选明细"><option value="">全部明细</option><option value="drop">销售下降</option><option value="gain">销售增长</option>
-      ${tab==='price'?'':'<option value="none">有流量未出单</option>'}</select></div></div>
-    <p class="note">${note}</p><div class="scroll" id="tableArea"></div><div class="foot">明细筛选只影响表格和导出。增减均与紧邻的等长周期比较。</div></section>`;
-}
-function csvRows(tab,ws,report,visible,scopeLabel) {
-  const range = list => list.length?iso(list[0])+' ~ '+moveDate(list.at(-1),6):'';
-  const prefix=['范围','本期','对照期'];
-  const head=[scopeLabel,range(ws.now),range(ws.prev)];
-  if (tab==='overview') {
-    const {a,b}=report;
-    const pairs=[['商品净销售额',a.sales,b?.sales],['实物订单',a.orders,b?.orders],['客单价',a.avg,b?.avg],
-      ['大单销售额',a.large.sales,b?.large.sales],['低于千元销售额',a.regular.sales,b?.regular.sales]];
-    for (const [k,label] of Object.entries({sessions:'访问',addToCart:'有加购的访问',checkout:'到达结账的访问',purchase:'完成结账的访问',reachedAndCompleted:'当次到达且完成结账',finish:'当次结账完成率'}))
-      pairs.push([label,a.traffic[k],b?.traffic[k]]);
-    return [[...prefix,'指标','本期数值','上期数值'],...pairs.map(r=>[...head,...r])];
+  if(k in rates){
+    const [n,den]=rates[k];
+    return [n,den].map(x=>rowButton(names[x],`${count(b[x])} → ${count(a[x])}`,delta(x,subtract(a[x],b[x])),`data-metric="${x}"`)).join('')+
+      `<p>${names[k]} = ${names[n]} ÷ ${names[den]}。${k==='finish'?'仅统计同次访问到达并完成的情况。':'访问行为可能重叠。'}</p>`;
   }
-  const cols=columns[tab];
-  const prior=cols.filter(([k])=>!['name','owner'].includes(k)&&!isDelta(k));
-  return [[...prefix,...cols.map(c=>c[1]),...prior.map(c=>'上期'+c[1])],...visible.map(r=>[
-    ...head,...cols.map(([k])=>r[k]),...prior.map(([k])=>r.prev?.[k])])];
+  if(k==='avg'&&f.band===undefined){
+    const x=ratio(a.largeOrders,a.orders),y=ratio(b.largeOrders,b.orders);
+    return rowButton('千元大单占订单比例',`${b.largeOrders} → ${a.largeOrders} 单`,delta('visitRate',subtract(x,y)),'data-dim="band"')+
+      rowButton('千元大单销售额',`${money(b.large)} → ${money(a.large)}`,delta('sales',a.large-b.large),'data-dim="band"')+
+      '<p>大单占比变化会影响整体客单价。展开价位，看订单集中在哪一档。</p>';
+  }
+  if(!dim)return '<p>已到当前维度的最细层级。下方可核对相关指标，或返回上层更换维度。</p>';
+  const ranks=rows.filter(r=>valid(r.change)&&Math.abs(r.change)>1e-8).sort((x,y)=>x.change-y.change);
+  const down=ranks.find(r=>r.change<0),up=ranks.findLast(r=>r.change>0);
+  const move=(r,label)=>r?rowButton(r.label,label,delta(k,r.change),`data-drill="${esc(r.key)}"`):'';
+  const note=k==='checkout'?'可直接进入结账。请结合当次结账完成率判断，不能仅凭到达量判断支付异常。':
+    k==='orders'?'实物订单按首次进站页归属，可继续按商品或价位追查。':
+    k==='views'?'包含站内跳转和 Top 300 之外的商品。':'此处比较各组与上期的变化。';
+  return move(down,'减少最多')+move(up,'增加最多')+`<p>${dim?dimName(dim,k)+' · ':''}${note}</p>`;
 }
-function mount(db) {
+function panel(ctx){
+  const {win,f,k,a,b,refs}=ctx;
+  const ref=refs[k],change=subtract(a[k],b?.[k]);
+  const extra=ref.goal?`较${ref.label} ${delta(k,subtract(a[k],ref.value))}`:`${ref.label} ${metricFormat(k,ref.value)}`;
+  const label=k==='sales'?'量价拆解':k in rates?'比率拆解':k==='avg'&&f.band===undefined?'客单结构':'变化最大的分组';
+  const breakdownLabel=k==='sales'&&(!valid(a.avg)||!valid(b?.avg))?'销售额变化':!ctx.dim&&!selling.includes(k)&&!(k in rates)?'指标核对':label;
+  return `<section class="trend pane">
+    <div class="heading"><h2>${metricLabel(k,f)}趋势</h2><span class="legend"><i></i>每周实际${valid(ref.value)?`<i class="dashed"></i>${ref.goal?ref.label:'前 8 周均值'}`:''}</span></div>
+    <div class="trendline"><strong>${metricFormat(k,a[k])}</strong> <span>上期 ${metricFormat(k,b?.[k])}</span> <span>${extra}</span></div>
+    ${lineChart(ctx)}
+    <p class="hint">${win.trend.length} 周趋势 · 浅蓝区域为所选周期，点击任一周查看当周明细。</p>
+  </section>
+  <section class="pane drivers">
+    <div class="heading"><h2>${breakdownLabel}</h2><span class="change">环比 ${delta(k,change)}</span></div>
+    ${explain(ctx)}
+  </section>`;
+}
+
+function sideColumns(k,dim,f) {
+  if(isTraffic(k))return unique(['sessions','addToCart','checkout','purchase','visitRate'].filter(m=>m!==k)).slice(0,4);
+  const extra=productDims.includes(dim)&&canViews(f)?['views']:dim==='page'&&canTraffic(f)?['sessions']:[];
+  const list=unique([...extra,'orders','sales','avg',...(dim==='brand'||dim==='sku'?['yield']:['share'])]);
+  return list.filter(x=>x!==k&&(x!=='yield'||extra.includes('views'))).slice(0,4);
+}
+function ranked(rows,sort,dir,mode,search){
+  const q=search.toLocaleLowerCase().trim();
+  return rows.filter(r=>(!q||[r.label,r.key,r.owner].join(' ').toLocaleLowerCase().includes(q))&&
+    (!mode||(mode==='neg'&&r.change<0)||(mode==='pos'&&r.change>0)||(mode==='under'&&r.short<0)||
+    (mode==='noOrder'&&r.a.orders===0&&(r.a.views>0||r.a.sessions>0))||
+    (mode==='lost'&&r.a.orders===0&&r.b?.orders>0))).sort((a,b)=>{
+    if(a[sort]==null||b[sort]==null)return Number(a[sort]==null)-Number(b[sort]==null);
+    const cmp=typeof a[sort]==='string'?a[sort].localeCompare(b[sort],'zh'):a[sort]-b[sort];
+    return dir*cmp||((b.now||0)-(a.now||0))||a.label.localeCompare(b.label,'zh');
+  });
+}
+function tableHead(ctx){
+  const {dim,k}=ctx;
+  if(!dim)return '';
+  const link=key=>`<button data-dim="${key}" aria-pressed="${dim===key}">${dimName(key,k)}</button>`;
+  const canEmpty=productDims.includes(dim)&&canViews(ctx.f)||['page','owner'].includes(dim)&&canTraffic(ctx.f);
+  return `<div class="heading"><h2>拆解${metricLabel(k,ctx.f)}</h2>
+    <button class="export" id="download">↓ 导出 CSV</button></div>
+    <div class="toolbar">
+      <div class="tabs" role="group" aria-label="拆解维度">${ctx.dims.map(link).join('')}</div>
+      <div class="filters"><input type="search" id="search" placeholder="搜索${dimName(dim,k)}" aria-label="搜索分组">
+        <select id="mode" aria-label="筛选明细">
+        <option value="">全部明细</option><option value="neg">环比下降</option><option value="pos">环比增长</option><option value="under">低于目标或参考</option>
+        ${!isTraffic(k)?'<option value="lost">上期有单，本期无单</option>':''}
+        ${canEmpty?'<option value="noOrder">有流量未出单</option>':''}</select></div>
+    </div><div id="grid"></div>`;
+}
+function grid(ctx,rows,sort,dir,limit){
+  const {k,dim,db,a,f}=ctx;
+  const aux=sideColumns(k,dim,f);
+  const heads=[['label',dimName(dim,k)],['now','本期'],['before','上期'],['change','环比增减'],['short','目标 / 参考'],...aux.map(key=>[key,names[key]])];
+  const heading=heads.map(([key,name])=>`<th aria-sort="${sort===key?(dir===1?'ascending':'descending'):'none'}"><button data-sort="${key}">${name} ${sort===key?(dir===1?'↑':'↓'):'↕'}</button></th>`).join('');
+  const max=Math.max(1e-6,...rows.map(x=>Math.abs(x.change||0)));
+  const body=rows.slice(0,limit).map((r,i)=>{
+    const tag=dim==='page'?r.owner:dim==='sku'?r.brand:'';
+    const ref=valid(r.ref.value)?`<span>${metricFormat(k,r.ref.value)}</span><small class="${tone(r.short)}">${r.ref.goal?'目标':'前 8 周'} ${valid(r.short)?signed(k,r.short):''}</small>`:'—';
+    return `<tr data-drill="${esc(r.key)}">
+      <td><button class="link" data-drill="${esc(r.key)}">${esc(r.label)} <i>›</i></button>${tag?`<small>${esc(tag)}</small>`:''}</td>
+      <td><b>${metricFormat(k,r.now)}</b></td><td>${metricFormat(k,r.before)}</td>
+      <td><b>${delta(k,r.change)}</b>${r.change?`<div class="track"><span class="${tone(r.change)}" style="width:${Math.abs(r.change)*100/max}%"></span></div>`:''}</td>
+      <td>${ref}</td>
+      ${aux.map(col=>`<td>${metricFormat(col,r[col])}${valid(r.b?.[col])?`<small>${delta(col,subtract(r[col],r.b[col]))}</small>`:''}</td>`).join('')}</tr>`;
+  }).join('');
+  const pending=ctx.rows.find(r=>r.key==='@unknown'||r.key==='品牌待核'||r.key==='编码待核');
+  const notes=[];
+  if(pending?.a.orders&&!isTraffic(k))notes.push(`${pending.label} ${pending.a.orders} 单，${money(pending.a.sales)}，已计入合计。`);
+  if(productDims.includes(dim))notes.push('商品行分摊销售额，每组订单独立去重。');
+  if(dim==='page'&&!isTraffic(k))notes.push('订单按首次入站归属。访问按当次入口统计。');
+  if(isTraffic(k))notes.push('同次访问口径，未剔除异常流量。');
+  if(k in rates||k==='avg')notes.push('各组的变化不能直接相加。');
+  if(k==='views'||(productDims.includes(dim)&&canViews(f)))notes.push('详情页浏览覆盖全部商品。');
+  return `<div class="gridnote"><span>共 ${rows.length} 项，点击名称继续拆解。小字为较上期增减，目标列小字为与目标或参考的差额。</span></div>
+    <div class="scroll"><table><thead><tr>${heading}</tr></thead><tbody>${body||`<tr><td colspan="${heads.length}">没有符合条件的数据</td></tr>`}</tbody></table></div>
+    ${limit<rows.length?`<button data-more class="more">再显示 ${Math.min(rows.length-limit,30)} 项</button>`:''}
+    <p class="hint">${esc(notes.join(' '))}</p>`;
+}
+function terminal(ctx){
+  const {a,b,k,f}=ctx;
+  const keys=isTraffic(k)?['sessions','addToCart','cartRate','checkout','reachRate','reachedAndCompleted','finish','purchase','visitRate']:
+    [...selling,'regular','large',...(canViews(f)?['views','yield']:[])];
+  const insight=isTraffic(k)?'可逐项查看访问行为的趋势。各行统计范围可能重叠，无法从汇总表判断支付失败原因。':'已展示当前范围内可核对的指标。其他维度可通过上方路径返回。';
+  return `<div class="heading"><h2>核对相关指标</h2><button id="download" class="export">↓ 导出 CSV</button></div><p class="hint">${insight}</p>
+    <div class="scroll"><table><thead><tr><th>指标</th><th>本期</th><th>上期</th><th>增减</th><th>逐周趋势</th></tr></thead><tbody>
+    ${keys.map(x=>`<tr><td>${['regular','large','yield'].includes(x)?names[x]:`<button class="link" data-metric="${x}">${metricLabel(x,f)} ›</button>`}</td>
+      <td>${metricFormat(x,a[x])}</td><td>${metricFormat(x,b?.[x])}</td><td>${delta(x,subtract(a[x],b?.[x]))}</td><td>${spark(ctx.trend.map(v=>v?.[x]))}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+function exportRows(ctx,rows){
+  const {db,k,dim,f,win,a,b}=ctx;
+  const scope=['全站',...Object.entries(f).map(([d,key])=>pretty(db,d,key))].join(' / ');
+  const windowText=ws=>ws.length?`${iso(ws[0])} ~ ${stamp(ws.at(-1),6)}`:'';
+  const pre=[scope,windowText(win.now),windowText(win.prev)];
+  const prefix=['范围','本期日期','上期日期'];
+  if(!dim){
+    const keys=Object.keys(names).filter(x=>valid(a[x])||valid(b?.[x]));
+    return [[...prefix,'指标','本期','上期','差值'],...keys.map(x=>[...pre,names[x],a[x],b?.[x],subtract(a[x],b?.[x])])];
+  }
+  const extra=sideColumns(k,dim,f);
+  return [[...prefix,dimName(dim,k),'分析指标','本期','上期','差值','比较标准','参考值','参考差额',
+    ...extra.flatMap(x=>[names[x],'上期'+names[x]])],...rows.map(r=>[...pre,r.label,names[k],r.now,r.before,r.change,r.ref.label,r.ref.value,r.short,
+    ...extra.flatMap(x=>[r[x],r.b?.[x]])])];
+}
+
+const optionsFor={'owner':['page'],'page':['type','band','brand'],'type':['brand','sku'],'band':['type','brand'],'brand':['sku','type'],'sku':['page','band']};
+const metricKeys=[...selling,...visitKeys,...Object.keys(rates),'views'];
+function context(db,weeks,state){
+  const {end,plan,f}=state;
+  let win=periods(weeks,end,state.span);
+  if(!win.now.length){state.span=1;win=periods(weeks,end,1)}
+  if(!metricKeys.includes(state.k)||!showFor(state.k,f))state.k='sales';
+  const k=state.k,dims=availableDims(k,f);
+  if(!dims.includes(state.dim)){
+    const last=Object.keys(f).at(-1);
+    const tries=optionsFor[last]||(['avg','orders'].includes(k)?['band']:k==='views'?['brand']:['page']);
+    state.dim=tries.find(d=>dims.includes(d))||dims[0]||'';
+  }
+  const dim=state.dim;
+  const a=total(db,win.now,f),b=total(db,win.prev,f),base=total(db,win.base,f);
+  const refs=Object.fromEntries(metricKeys.map(key=>[key,reference(db,win.now,f,key,plan,base)]));
+  const trend=win.trend.map(w=>w?total(db,[w],f):null);
+  const rows=dim?breakdown(db,win,f,dim,k,plan):[];
+  const brands=new Map();
+  if(dim==='sku'){
+    for(const w of unique([...win.now,...win.prev,...win.base]))for(const tx of db.products[w])for(const item of tx.items){
+      if(!brands.has(item.sku))brands.set(item.sku,item.brand);
+      else if(brands.get(item.sku)!==item.brand)brands.set(item.sku,'多个品牌');
+    }
+  }
+  for(const r of rows){
+    r.owner=dim==='page'?pretty(db,'owner',ownerOf(db,r.key)):'';
+    r.brand=dim==='sku'?f.brand||brands.get(r.key):undefined;
+    r.a.share=ratio(r.a.sales,a.sales);
+    if(r.b)r.b.share=ratio(r.b.sales,b?.sales);
+    Object.assign(r,r.a);
+  }
+  return {db,win,plan,f,k,dim,dims,a,b,base,refs,trend,rows};
+}
+function mount(db){
   const $=id=>document.getElementById(id);
   const weeks=Object.keys(db.weeks).sort((a,b)=>iso(a).localeCompare(iso(b)));
-  if (!weeks.length) throw new Error('empty week list');
-  const params = new URLSearchParams(location.search);
-  const owners = unique(Object.values(db.owners)).sort();
-  let owner=owners.includes(params.get('owner'))?params.get('owner'):'';
-  let page=Object.hasOwn(db.owners,params.get('page'))?params.get('page'):'';
-  let tab=Object.hasOwn(labels,params.get('tab'))?params.get('tab'):'overview';
-  let end=weeks.includes(params.get('end'))?params.get('end'):weeks.at(-1);
-  let span=[1,4,12].includes(+params.get('span'))?+params.get('span'):1;
-  let sorting,filter='',search='',visible=[],report,ws,scopeLabel;
-  const option=(k,v)=>`<option value="${escapeHTML(k)}">${escapeHTML(v)}</option>`;
-  $('owner').innerHTML=option('','全站')+owners.map(o=>option(o,ownerName(o))).join('');
-  $('end').innerHTML=[...weeks].reverse().map(w=>option(w,`${weekLabel(w)} · ${shortDate(w,6)}`)).join('');
-  function sync() {
-    if (tab==='brand') owner=page='';
-    if (tab==='landing') page='';
-    const pages=Object.keys(db.owners).filter(k=>!owner||db.owners[k]===owner);
-    if (!pages.includes(page)) page='';
-    $('ownership').hidden=tab==='brand';
-    $('pageFilter').hidden=tab==='landing';
-    $('page').innerHTML=option('','全部页面')+pages.sort().map(k=>option(k,pageName(k))).join('');
-    $('page').value=page;
-    $('owner').value=owner;
+  if(!weeks.length||!db.products||!db.productViews)throw Error('Missing weekly data');
+  const allowed={page:paths(db,{}),owner:unique(Object.values(db.owners)).sort().concat('@unassigned'),
+    band:db.bands.map((_,i)=>String(i)),type:Object.keys(types),brand:new Set(),sku:new Set()};
+  for(const orders of Object.values(db.products))for(const tx of orders)for(const x of tx.items){allowed.brand.add(x.brand);allowed.sku.add(x.sku)}
+  for(const list of Object.values(db.productViews))for(const [brand,,sku] of list){allowed.brand.add(brand);allowed.sku.add(sku)}
+  const opt=(key,label)=>`<option value="${esc(key)}">${esc(label)}</option>`;
+  $('end').innerHTML=[...weeks].reverse().map(w=>opt(w,`${wk(w)} · ${md(w,6)}`)).join('');
+  $('owner').innerHTML=opt('','全部负责人')+allowed.owner.map(v=>opt(v,pretty(db,'owner',v))).join('');
+  const fromUrl=()=>{
+    const q=new URLSearchParams(location.search),f={};
+    for(const [d,v] of q){
+      if(!Object.hasOwn(allowed,d))continue;
+      const list=allowed[d];
+      if(list instanceof Set?list.has(v):list.includes(v))f[d]=v;
+    }
+    if(f.page&&f.owner&&ownerOf(db,f.page)!==f.owner)delete f.owner;
+    const legacy=new Map([['price','band'],['landing','page'],['brand','brand']]);
+    return {end:weeks.includes(q.get('end'))?q.get('end'):weeks.at(-1),
+      span:[1,4,12].includes(+q.get('span'))?+q.get('span'):4,plan:q.get('plan')==='2'?2:1,
+      k:q.get('metric')||'sales',dim:q.get('by')||legacy.get(q.get('tab'))||'',f};
+  };
+  let state=fromUrl(),ctx,sort,dir,mode,search,limit,filtered,restore;
+  function save(method){
+    if(location.protocol==='file:'||!method)return;
+    const {end,span,k,dim,f,plan}=state;
+    const q=new URLSearchParams({metric:k,span,plan});
+    if(dim)q.set('by',dim);
+    if(end!==weeks.at(-1)||location.search.includes('end='))q.set('end',end);
+    for(const [key,val] of Object.entries(f))q.set(key,val);
+    history[method](null,'','?'+q);
+  }
+  function header(){
+    const {end,span,plan,f}=state;
+    const {win}=ctx;
+    $('period').textContent=`${iso(end).slice(0,4)} 年 · ${range(win.now)}　对比 ${range(win.prev)}`;
+    $('owner').value=f.owner||'';
+    $('page').innerHTML=opt('','全部页面')+paths(db,{owner:f.owner}).map(p=>opt(p,pretty(db,'page',p))).join('');
+    $('page').value=f.page||'';
     $('end').value=end;
-    $('reset').hidden=!owner&&!page;
-    scopeLabel=page ? pageName(page) : owner ? `${ownerName(owner)} · ${pages.length} 个页面`:'全站';
-    $('scopeNote').textContent=tab==='brand'?'全站品牌 · 覆盖全部商品详情页':page?`${ownerName(db.owners[page])} 负责`:
-      owner ? `共 ${pages.length} 个负责页面` : '含未归属入口 · 美元';
-    for (const btn of $('tabs').querySelectorAll('button'))
-      btn.setAttribute('aria-current',btn.dataset.tab===tab?'page':'false');
-    for (const btn of $('span').querySelectorAll('button')) {
+    for(const btn of document.querySelectorAll('[data-span]')){
       btn.setAttribute('aria-pressed',+btn.dataset.span===span);
       btn.disabled=!periods(weeks,end,+btn.dataset.span).now.length;
     }
-    const query = new URLSearchParams({tab,span,end});
-    if (owner) query.set('owner',owner);
-    if (page) query.set('page',page);
-    if (location.protocol!=='file:') history.replaceState(null,'','?'+query);
+    for(const btn of document.querySelectorAll('[data-plan]'))btn.setAttribute('aria-pressed',+btn.dataset.plan===plan);
+    const parts=Object.entries(f);
+    $('path').innerHTML=`<button data-level="0" class="root">${parts.length?'全站':'全站概览'}</button>`+
+      parts.map(([key,id],i)=>`<span class="sep">/</span><button data-level="${i+1}" title="${dimName(key,ctx.k)}">${esc(pretty(db,key,id))}</button>`).join('')+
+      (parts.length?`<button class="back-one" data-level="${parts.length-1}">返回上层</button>`:'')+
+      (restore?`<button data-restore class="back-one">回到 ${range(restore.now)}</button>`:'');
   }
-  function refreshRows() {
-    const rows=tab==='landing'?report.pages:tab==='price'?report.price:report.brands;
-    visible=tableRows(rows,tab,sorting,filter,search);
-    $('tableArea').innerHTML=renderTable(visible,tab,sorting);
-    $('number').textContent=visible.length+' / '+rows.length;
-    $('download').disabled=!visible.length;
+  function refresh(){
+    filtered=ranked(ctx.rows,sort,dir,mode,search);
+    const old=$('grid').querySelector('.scroll')?.scrollLeft||0;
+    $('grid').innerHTML=grid(ctx,filtered,sort,dir,limit);
+    $('grid').querySelector('.scroll').scrollLeft=old;
+    $('download').disabled=!filtered.length;
   }
-  function draw(find='') {
-    if (!periods(weeks,end,span).now.length) span=1;
-    ws=periods(weeks,end,span);
-    sync();
-    report=buildReport(db,ws,tab,{owner,page});
-    $('period').textContent=`${iso(end).slice(0,4)} 年 · ${periodLabel(ws.now)}　对比 ${periodLabel(ws.prev)}`;
-    $('download').disabled=false;
-    let body=`<div class="cards">${cards(report,tab)}</div>`;
-    if (tab==='overview') {
-      const {a,b}=report;
-      if (b) {
-        const delta = Math.round((a.sales-b.sales)*100)/100;
-        const big = Math.round((a.large.sales-b.large.sales)*100)/100;
-        const small = Math.round((a.regular.sales-b.regular.sales)*100)/100;
-        const insight = delta && Math.sign(big)===Math.sign(delta) && Math.sign(small)===Math.sign(delta)
-          ? `千元大单占销售额${delta>0?'增量':'减少额'}的 ${pct(big/delta)}。`
-          : small>0&&big<0 ? '低于千元的订单销售增长，大单销售减少。' : small<0&&big>0 ? '大单销售增长，低于千元的订单销售减少。' : '';
-        body+=`<div class="note">与上期相比，订单 ${change(a.orders-b.orders,count)} 单${isNum(a.avg)&&isNum(b.avg)?'，客单价 '+change(a.avg-b.avg):''}。千元大单销售额 ${change(big)}。 ${insight} <button class="link" data-jump="price">查看分档 ›</button></div>`;
-      }
-      const trend=ws.trend.map(w=>({w,...metrics(db,[w],{owner,page})}));
-      body+=`<div class="duo">${chart(trend,end,span)}${changes(report,{page})}</div>`+funnel(report);
-    } else body+=tablePanel(tab,report);
-    $('content').innerHTML=body;
-    if (tab!=='overview') {
-      sorting={key:tab==='price'?'':'sales',dir:-1};
-      filter=''; search=find;
-      if ($('search')) $('search').value=search;
-      refreshRows();
-    }
+  function render(method='pushState',area=''){
+    ctx=context(db,weeks,state);
+    header();
+    $('indicators').innerHTML=indicators(ctx);
+    $('focus').innerHTML=panel(ctx);
+    const {dim,rows,k}=ctx;
+    $('breakdown').innerHTML=dim?tableHead(ctx):terminal(ctx);
+    mode=search='';limit=20;
+    const negative=rows.some(r=>r.change<0);
+    sort=negative?'change':'now';dir=negative?1:-1;
+    if(dim)refresh();
+    save(method);
+    if(area==='top')window.scrollTo(0,0);
+    else if(area)$(area).scrollIntoView({block:'start'});
   }
-  $('owner').onchange=e=>{owner=e.target.value;page='';draw()};
-  $('page').onchange=e=>{page=e.target.value;draw()};
-  $('end').onchange=e=>{end=e.target.value;draw()};
-  $('reset').onclick=()=>{page=owner='';draw()};
-  $('loaded').addEventListener('click',e=>{
-    const btn=e.target.closest('button');
-    if (!btn) return;
-    const d=btn.dataset;
-    if (d.sort) {
-      sorting={key:d.sort,dir:sorting.key===d.sort?-sorting.dir:['name','owner'].includes(d.sort)?1:-1};
-      refreshRows();
-      $('tableArea').scrollTop=0;
-      $('tableArea').querySelector(`[data-sort="${d.sort}"]`).focus({preventScroll:true});
-      return;
-    }
-    if (d.tab||d.jump) tab=d.tab||d.jump;
-    else if (d.page) {page=d.page;tab='overview'}
-    else if (d.week) {end=d.week;span=1}
-    else return;
-    draw(d.find||'');
-    if (d.jump||d.page||d.week) window.scrollTo(0,0);
-  });
-  $('span').onclick=e=>{if(e.target.dataset.span){span=+e.target.dataset.span;draw()}};
-  $('content').oninput=e=>{if(e.target.id==='search'){search=e.target.value;refreshRows()}};
-  $('content').onchange=e=>{if(e.target.id==='mode'){filter=e.target.value;refreshRows()}};
-  $('download').onclick=()=>{
-    const csv=csvText(csvRows(tab,ws,report,visible,scopeLabel));
-    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  function drill(key){
+    const d=ctx.dim;
+    if(!d||!ctx.rows.some(r=>r.key===key))return;
+    state.f[d]=key;state.dim='';render('pushState','top');
+  }
+  function download(){
+    const body=csvText(exportRows(ctx,filtered||[]));
+    const url=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');
     a.href=url;
-    a.download=`LinkDolls-${labels[tab]}-${iso(end)}-${span}周.csv`;
-    a.click();
-    setTimeout(()=>URL.revokeObjectURL(url),3000);
+    a.download=`LinkDolls-${names[state.k]}-${dimensions[ctx.dim]||'指标'}-${iso(state.end)}-${state.span}周.csv`;
+    a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  $('owner').onchange=e=>{
+    const owner=e.target.value;state.f=owner?{owner}:{};state.dim='';render();
   };
-  draw();
-  $('filters').hidden=$('loaded').hidden=false;
-}
-if (typeof module!=='undefined') {
-  module.exports={periods,metrics,buildReport,tableRows,renderTable,tablePanel,cards,funnel,changes,chart,csvRows,csvText,iso,moveDate,traffic};
-} else {
-  const snapshot=document.getElementById('weekly-snapshot');
-  const loadData=snapshot ? Promise.resolve(JSON.parse(snapshot.textContent)) : fetch('operations_data.json',{cache:'no-cache'}).then(response=>{
-    if (!response.ok) throw new Error('Missing weekly data');
-    return response.json();
+  $('page').onchange=e=>{
+    const owner=state.f.owner;state.f=owner?{owner}:{};
+    if(e.target.value)state.f.page=e.target.value;
+    state.dim='';render();
+  };
+  $('end').onchange=e=>{state.end=e.target.value;restore=null;render()};
+  $('breakdown').oninput=e=>{if(e.target.id==='search'){search=e.target.value;limit=20;refresh()}};
+  $('breakdown').onchange=e=>{if(e.target.id==='mode'){mode=e.target.value;limit=20;refresh()}};
+  const panelSettings=document.querySelector('.settings');
+  document.addEventListener('click',e=>{
+    if(!e.target.closest('.settings')||e.target.closest('[data-plan],a'))panelSettings.open=false;
+    const el=e.target.closest('main button, main tr[data-drill]');
+    if(!el)return;
+    const d=el.dataset;
+    if(el.id==='download')return download();
+    if(d.drill!==undefined)return drill(d.drill);
+    if(d.level!==undefined){
+      const tree=Object.entries(state.f);
+      if(+d.level===tree.length&&tree.length)return;
+      state.f=Object.fromEntries(tree.slice(0,+d.level));state.dim=tree[+d.level]?.[0]||'';
+      render('pushState','top');return;
+    }
+    if(d.sort){
+      dir=sort===d.sort?-dir:(d.sort==='label'||d.sort==='short'?1:-1);sort=d.sort;limit=20;refresh();
+      $('grid').querySelector(`[data-sort="${sort}"]`).focus({preventScroll:true});return;
+    }
+    if(d.more!==undefined){limit+=30;refresh();return}
+    if(d.skuSite!==undefined&&state.f.sku){
+      state.f={sku:state.f.sku};state.k='views';state.dim='';
+      render('pushState','top');return;
+    }
+    if(d.metric){
+      state.k=d.metric;state.dim='';
+      render('pushState',el.closest('#breakdown')?'top':'');return;
+    }
+    if(d.dim){
+      state.dim=d.dim;render('pushState',el.closest('#focus')?'breakdown':'');return;
+    }
+    if(d.span){state.span=+d.span;restore=null}
+    else if(d.plan)state.plan=+d.plan;
+    else if(d.week){
+      if(!restore)restore={end:state.end,span:state.span,now:ctx.win.now};
+      state.end=d.week;state.span=1;
+    }else if(d.restore!==undefined&&restore){
+      state.end=restore.end;state.span=restore.span;restore=null;
+    }else return;
+    render();
   });
-  loadData.then(mount).catch(err=>{
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')panelSettings.open=false});
+  window.addEventListener('popstate',()=>{state=fromUrl();restore=null;render(null)});
+  render('replaceState');
+  $('controls').hidden=$('loaded').hidden=false;
+}
+if(typeof module!=='undefined') {
+  module.exports={collect,total,periods,calendarGoal,reference,separated,breakdown,csvText,availableDims,iso,stamp,metricFormat,canViews,canTraffic,paths,context,indicators,panel,grid,ranked,exportRows,terminal};
+}else{
+  const snapshot=document.getElementById('weekly-snapshot');
+  const data=snapshot?Promise.resolve(JSON.parse(snapshot.textContent)):fetch('operations_data.json?v=2',{cache:'no-cache'}).then(res=>{
+    if(!res.ok)throw Error('Weekly report unavailable');return res.json();
+  });
+  data.then(mount).catch(err=>{
     console.error(err);
-    document.getElementById('period').textContent='周报暂时无法加载，请刷新重试，或检查本周数据是否已完成生成。';
+    document.getElementById('period').textContent='本周数据加载失败，请刷新页面或查看云端更新状态。';
   });
 }

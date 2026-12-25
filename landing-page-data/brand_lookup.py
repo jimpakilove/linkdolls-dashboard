@@ -25,6 +25,8 @@ BASE = Path(__file__).resolve().parent
 PAGEVIEWS = BASE / 'pageviews'
 MAP = BASE / 'brand_map.json'
 UNKNOWN = '品牌待核'
+UNKNOWN_SKU = '编码待核'
+PRODUCT_TYPES = frozenset('abdfhlmptv')
 
 
 def _key(title):
@@ -71,7 +73,33 @@ def brand_for_order(title, day):
     return brand_for_title(title)
 
 
-def _views(path, monday):
+@lru_cache(maxsize=32768)
+def product_key(title):
+    """Return a public product-line key and SKU, never a free-form title.
+
+    Preserve model suffixes such as A599K and T507V. A code shared between
+    brands is only usable with a verified title match. Multiple links for the
+    same brand and SKU roll up together.
+    """
+    title = (title or '').strip()
+    code = _sku(title)
+    if not re.fullmatch(r'[a-z]{1,3}[0-9]+', code):
+        return 'other', UNKNOWN_SKU
+    category = code[0] if code[0] in PRODUCT_TYPES else 'other'
+    if brand_for_title(title) == UNKNOWN:
+        return category, UNKNOWN_SKU
+    tail = title[len(code):].upper()
+    suffix = re.match(r'[ABKSV](?![A-Z0-9])', tail)
+    variant = suffix[0] if suffix else ''
+    tail = tail[len(variant):]
+    # Multi-code listings cannot be assigned to one SKU. Do not confuse
+    # measurements like "-T155cm" with a second code.
+    if re.match(r'[\s+/,|&-]*[A-Z]{1,3}[0-9]+[A-Z]?(?![A-Z0-9])', tail):
+        return category, UNKNOWN_SKU
+    return category, code.upper() + variant
+
+
+def _views(path, monday, split):
     """An absent/broken export is not a measured week of zero views."""
     totals = Counter()
     observed = False
@@ -116,13 +144,13 @@ def _views(path, monday):
             observed = True
             n = int(row[metric])
             if n:
-                totals[brand_for_title(title)] += n
+                brand = brand_for_title(title)
+                key = (brand, *product_key(title)) if split else brand
+                totals[key] += n
     return dict(totals) if observed else None
 
 
-def weekly_brand_views(weeks):
-    """Read all product views, before Top 300 selection or landing-page filtering."""
-    result = {}
+def _weekly_views(weeks, split):
     _index()  # Missing build inputs must not be mistaken for missing GA4 weeks.
     for week in sorted(set(weeks)):
         if not re.fullmatch(r'w\d{2}_\d{4}-\d{2}-\d{2}', week):
@@ -132,12 +160,25 @@ def weekly_brand_views(weeks):
             if monday.weekday() or monday.isocalendar()[1] != int(week[1:3]):
                 continue
             path = PAGEVIEWS / f'电子商务购买_商品名称{monday:%m%d}.csv'
-            views = _views(path, monday)
+            views = _views(path, monday, split)
         except (FileNotFoundError, ValueError, csv.Error):
             continue
         if views is not None:
-            result[week] = views
-    return result
+            yield week, views
+
+
+def weekly_brand_views(weeks):
+    """Read all product views, before Top 300 selection or landing-page filtering."""
+    return dict(_weekly_views(weeks, split=False))
+
+
+def weekly_product_views(weeks):
+    """Same coverage as weekly_brand_views, split by product line and SKU."""
+    return {
+        week: [dict(brand=brand, type=category, sku=sku, views=n)
+               for (brand, category, sku), n in sorted(totals.items())]
+        for week, totals in _weekly_views(weeks, split=True)
+    }
 
 
 def _refresh(source, as_of, orders):
@@ -227,6 +268,7 @@ def _refresh(source, as_of, orders):
     MAP.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     _index.cache_clear()
     brand_for_title.cache_clear()
+    product_key.cache_clear()
 
 
 if __name__ == '__main__':

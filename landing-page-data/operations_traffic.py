@@ -1,5 +1,6 @@
 """Weekly counts of Shopify sessions. Keep unconfigured paths out of the output."""
 import csv
+import re
 
 import aggregate_detail as source
 
@@ -12,6 +13,41 @@ FIELDS = {
     'reachedAndCompleted': ('到达并完成结账的访问', 'Sessions that reached and completed checkout'),
 }
 TOTALS = {'总计', '合计', 'total', 'totals', 'grand total'}
+BUCKETS = ('@pdp', '@collection', '@blog', '@checkout', '@other', '@unknown')
+PAGE_TYPES = {
+    '@pdp': {'product', 'product page', '产品', '产品页面', '商品', '商品详情页'},
+    '@collection': {'collection', 'list of collections', '产品系列', '产品系列列表', '分类页'},
+    '@blog': {'blog article', 'blog index', 'blog', 'article', '博客文章', '博客索引', '博客'},
+    '@checkout': {'checkout', '结账', '结账页', '结账页面'},
+    '@other': {'homepage', 'custom page', 'search', 'cart', 'customer account',
+               'app generated', '主页', '首页', '自定义页面', '搜索', '购物车', '客户账户'},
+}
+TYPE_BUCKET = {name: bucket for bucket, types in PAGE_TYPES.items() for name in types}
+
+
+def _bucket(kind, path, paths):
+    """Use the configured URL first, then Shopify's type, then the URL structure."""
+    if path in paths:
+        return paths[path]
+    kind = kind.casefold()
+    # Some exports omit the page type, notably on localized or nested URLs.
+    # This fallback must not give additional paths to a configured owner.
+    url = path.strip().casefold().split('?', 1)[0].split('#', 1)[0]
+    url = re.sub(r'^/[a-z]{2}(?:-[a-z]{2})?/', '/', url)
+    # Count direct checkout landings, not every visit that later reached checkout.
+    if re.match(r'^/(?:[0-9]+/)?checkouts?(?:/|$)', url):
+        return '@checkout'
+    if kind in TYPE_BUCKET:
+        return TYPE_BUCKET[kind]
+    if re.match(r'^/(?:collections/[^/]+/)?products?/', url):
+        return '@pdp'
+    if re.match(r'^/collections(?:/|$)', url):
+        return '@collection'
+    if re.match(r'^/blogs?(?:/|$)', url):
+        return '@blog'
+    if not url.startswith('/') or url.rstrip('/') in ('/unknown', '/unknow', '/(not set)'):
+        return '@unknown'
+    return '@other'
 
 
 def _columns(headers, monday):
@@ -64,22 +100,26 @@ def _read_week(week, paths):
             groups[kind, path] = counts
 
     totals = {}
-    for (_, path), counts in groups.items():
-        # Blank / unknown paths belong only in the site total, never the homepage.
-        for name in ('@site', paths.get(path)):
-            if name is None:
-                continue
+    for (kind, path), counts in groups.items():
+        # Each session belongs to one landing page bucket, even when no URL is known.
+        for name in ('@site', _bucket(kind, path, paths)):
             row = totals.setdefault(name, dict.fromkeys(FIELDS, 0))
             for key, value in counts.items():
                 if value is None or row[key] is None:
                     row[key] = None
                 else:
                     row[key] += value
+    if totals:
+        # Absent residual types on a measured week are zero. Don't fill missing
+        # columns or configured paths, whose coverage is tracked independently.
+        for bucket in BUCKETS:
+            totals.setdefault(bucket, {k: 0 if v is not None else None
+                                       for k, v in totals['@site'].items()})
     return totals
 
 
 def weekly_traffic(weeks, config):
-    """Return site + configured landing pages, with missing values distinct from zero."""
+    """Return site traffic, configured landing pages, and disjoint remaining types."""
     paths = {path: slug for slug in config for path in source.page_paths(slug)}
     output = {}
     for week in sorted(set(weeks)):
@@ -88,5 +128,5 @@ def weekly_traffic(weeks, config):
         except (OSError, csv.Error, ValueError):
             totals = {}
         output[week] = {slug: totals.get(slug, dict.fromkeys(FIELDS))
-                        for slug in ('@site', *config)}
+                        for slug in ('@site', *config, *BUCKETS)}
     return output

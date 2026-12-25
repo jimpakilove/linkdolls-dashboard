@@ -41,8 +41,60 @@ class OperationsTrafficTests(unittest.TestCase):
         self.assertEqual(data['linkdolls.com']['sessions'], 1434)
         self.assertEqual(data['linkdolls.com']['reachedAndCompleted'], 3)
         self.assertEqual(data['full-doll']['purchase'], 1)
-        self.assertEqual(set(data), {'@site', *CONFIG})
+        self.assertEqual(set(data), {'@site', *CONFIG, '@pdp', '@collection', '@blog',
+                                    '@checkout', '@other', '@unknown'})
+        self.assertEqual(data['@pdp']['sessions'], 14)
+        self.assertEqual(data['@checkout']['checkout'], 10)
+        self.assertEqual(data['@other']['checkout'], 0)
+        self.assertEqual(data['@unknown']['sessions'], 1)
+        self.assertEqual(data['@blog']['sessions'], 0)
+        for field in ops.FIELDS:
+            self.assertEqual(sum(row[field] or 0 for name, row in data.items() if name != '@site'),
+                             data['@site'][field])
         self.assertNotIn('private-path', str(data))
+
+    def test_checkout_landing_is_not_checkout_behavior(self):
+        data = self.read(HEADER +
+                         'Checkout,/orders/private,4,0,2,1,1,4\n'
+                         ',/fr/checkout?currency=EUR,3,0,3,1,1,3\n'
+                         ',/12345/checkouts/test,6,1,4,1,1,6\n'
+                         'Cart,/cart,7,1,5,2,2,7\n'
+                         'Product,/products/checkout,8,1,4,1,1,8\n'
+                         ',/orders/private,2,0,0,0,0,2\n')
+        self.assertEqual(data['@checkout'], dict(sessions=13, addToCart=1, checkout=9,
+                                                 purchase=3, reachedAndCompleted=3))
+        self.assertEqual(data['@other']['sessions'], 9)
+        self.assertEqual(data['@other']['checkout'], 5)
+        self.assertEqual(data['@pdp']['sessions'], 8)
+        self.assertEqual(data['@site']['sessions'], 30)
+        self.assertEqual(data['@site']['checkout'], 18)
+        self.assertNotIn('private', str(data))
+
+    def test_unconfigured_types_and_localized_path_fallback(self):
+        data = self.read(HEADER +
+                         'Collection,/collections/in-stock-usa-1,10,1,1,1,1,10\n'
+                         'Product,,5,2,1,1,1,5\n'
+                         ',/de/collections/hats/products/a,9,2,4,3,2,9\n'
+                         'List of Collections,/collections,6,1,0,0,0,6\n'
+                         ',/en-ca/collections/full-doll,8,0,1,1,0,8\n'
+                         'Blog Index,/blogs/news,7,3,0,0,0,7\n'
+                         'Blog Article,/blogs/news/collections,11,5,3,2,1,11\n'
+                         ',/fr/blogs/article,2,0,0,0,0,2\n'
+                         'Custom Page,/pages/blog,6,1,0,0,0,6\n'
+                         ',/pages/a?path=/products/b,3,0,0,0,0,3\n'
+                         ',/unknown,4,1,0,0,0,4\n'
+                         ',,1,0,0,0,0,1\n')
+        self.assertEqual(data['in-stock-usa']['sessions'], 10)
+        self.assertIsNone(data['full-doll']['sessions'])
+        self.assertEqual(data['@pdp']['sessions'], 14)
+        self.assertEqual(data['@collection']['sessions'], 14)
+        self.assertEqual(data['@blog']['sessions'], 20)
+        self.assertEqual(data['@other']['sessions'], 9)
+        self.assertEqual(data['@unknown']['sessions'], 5)
+        self.assertEqual(data['@site']['sessions'], 72)
+        for field in ops.FIELDS:
+            self.assertEqual(sum(row[field] or 0 for name, row in data.items() if name != '@site'),
+                             data['@site'][field])
 
     def test_aliases_and_duplicate_groups(self):
         data = self.read('Landing page type,Landing page path,Sessions,Sessions with cart additions\n'
@@ -59,6 +111,10 @@ class OperationsTrafficTests(unittest.TestCase):
         self.assertEqual(data['in-stock-usa']['sessions'], 13)
         self.assertEqual(data['in-stock-usa']['addToCart'], 0)
         self.assertEqual(data['sex-doll-videos']['sessions'], 9)
+        self.assertEqual(data['@collection']['sessions'], 37)
+        self.assertEqual(data['@other']['sessions'], 11)
+        self.assertEqual(data['@unknown']['sessions'], 0)
+        self.assertIsNone(data['@unknown']['checkout'])
         self.assertIsNone(data['full-doll']['sessions'])
         self.assertIsNone(data['linkdolls.com']['sessions'])
         self.assertIsNone(data['@site']['checkout'])

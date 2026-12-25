@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>运营周报 · LinkDolls 看板</title>
-<link rel="stylesheet" href="operations.css">
+<title>经营分析 · LinkDolls 看板</title>
+<link rel="stylesheet" href="operations.css?v=2">
 </head>
 <body>
 <aside class="sidebar">
@@ -25,40 +25,47 @@
 <main>
   <a class="back" href="dashboard.html">‹ LinkDolls 看板</a>
   <header>
-    <div><h1>运营周报</h1><p id="period" aria-live="polite">正在加载周数据…</p></div>
-    <div class="filters" id="filters" hidden>
-      <div class="segments" id="span" role="group" aria-label="统计周期">
+    <div><h1>经营分析</h1><p id="period" role="status">正在加载经营数据…</p></div>
+    <div class="controls" id="controls" hidden>
+      <div id="span" class="switch" role="group" aria-label="统计周期">
         <button data-span="1">单周</button><button data-span="4">近 4 周</button><button data-span="12">近 12 周</button>
       </div>
       <label>截至 <select id="end" aria-label="截止周"></select></label>
+      <details class="settings"><summary>目标与口径</summary>
+        <div class="popover">
+          <h3>销售目标参考</h3>
+          <div class="switch" role="group" aria-label="年度销售目标">
+            <button data-plan="1">T1 · $60 万</button><button data-plan="2">T2 · $80 万</button>
+          </div>
+          <p>沿用 2026 年经营计划，年度销售目标按月均分，再按选中日期占当月的天数折算。周报只含实物主单商品净额，和含账本调整的年度目标有口径差异，进度仅作参考。</p>
+          <p>负责人和页面按当季目标与所选天数折算，未填目标不视为零。缺少目标的指标用本期开始前连续 8 周作参考。金额与次数按周均折算，比率和客单价按合计数计算。</p>
+          <a href="#definitions">查看完整口径 ↓</a>
+        </div>
+      </details>
     </div>
   </header>
   <div id="loaded" hidden>
-    <nav class="tabs" id="tabs" aria-label="周报内容">
-      <button data-tab="overview">经营总览</button><button data-tab="landing">首次着陆页</button>
-      <button data-tab="brand">品牌表现</button><button data-tab="price">客单价区间</button>
-    </nav>
     <div class="scope">
-      <div id="ownership" class="filters">
-        <label>负责人 <select id="owner" aria-label="负责人"></select></label>
-        <label id="pageFilter">页面 <select id="page" aria-label="页面"></select></label>
-        <button id="reset" class="link" hidden>重置筛选</button>
+      <nav id="path" aria-label="下钻路径"></nav>
+      <div class="locators">
+        <select id="owner" aria-label="负责人"></select>
+        <select id="page" aria-label="页面"></select>
       </div>
-      <p id="scopeNote"></p>
-      <button class="export" id="download">↓ 导出 CSV</button>
     </div>
-    <div id="content"></div>
-    <details class="notes">
-      <summary>统计口径与数据来源</summary>
-      <p><b>订单和销售额</b>　Shopify 订单明细表导出。以实物主单的下单周为准，按订单去重，商品行退款回计到原周。整单及商品合计为正时，按商品行净额汇总（美元），不含运费险、无商品行的补款和账本独立调整。与财务账本的销售及毛利口径有差异。</p>
-      <p><b>首次着陆页</b>　按订单标记记录的首次进站页归属，每单只记一次。负责人按当前目标表划分。详情页、未配置分类、其他入口和无法识别的订单分开保留。</p>
-      <p><b>访问与结账</b>　来自 Shopify「按登陆页面」周表，按导出周的日期列取数，未筛除异常流量。各项表示包含对应行为的访问次数，可相互重叠。完成率按同次到达且完成结账的访问除以到达结账访问计算。用户可能跨周、跨次访问后下单，完成访问数与首次归属订单数可不同。</p>
-      <p><b>品牌</b>　使用与 Top 300 一致的 GA4「查看过的商品数」，含所有商品详情页和站内跳转，剔除运费险。按商品标题和编码匹配品牌，已确认的历史变更按成交时品牌计算，未知品牌单列。销售额按商品行归属，同一品牌下订单去重，跨品牌订单可在多行出现。每千次浏览销售额只用于对比产出。</p>
-      <p><b>周期</b>　自然周从周一到周日，比较相邻等长周期。缺少任意一周的指标显示为「—」，上期为零时只报增量。数据来自看板已导入的周表。</p>
+    <div id="indicators" aria-label="关键指标"></div>
+    <section class="focus" id="focus" aria-label="趋势与变动拆解"></section>
+    <section id="breakdown" aria-label="分维度查看"></section>
+    <details id="definitions" class="definitions"><summary>数据来源和计算口径</summary>
+      <p><b>订单与销售额</b>　来自 Shopify 订单明细。实物主单按下单周去重，商品行退款回计原周。整单和商品合计为正时计入，排除运费险、无商品行的补款和成本账本独立调整。金额以美元计，未接入毛利。</p>
+      <p><b>首次着陆页</b>　订单仅按订单标记中的首次进站页面归属，不明确的单列待核。页面负责人沿用当前目标表。访问量取自 Shopify 按登陆页面周表，归属当次访问，两者可能跨周或不在同一次访问中。</p>
+      <p><b>访问与成交</b>　加购、到达结账和完成结账均按访问次数统计，可重叠，也可直接进入结账。成交访问率为完成结账的访问占全部访问的比例。结账完成率只用同次到达并完成结账的访问除以到达结账的访问。周表未按地区或机器人过滤。</p>
+      <p><b>商品与品牌</b>　来自 GA4 全部商品详情页的「查看过的商品数」，含站内跳转和 Top 300 以外的商品，不含运费险。品牌按商品目录、编码和已核对的历史品牌匹配。未识别商品单列待核。每千次浏览销售额只反映同期产出。</p>
+      <p><b>分组</b>　价格段按整单商品净额划分，含下限。品牌、品类、SKU 按所选商品行计销售额，订单在每一组内去重，含多个商品的订单可出现在多组。此时客单价表示每单所选商品的净销售额。</p>
+      <p><b>比较</b>　自然周为周一至周日，环比对照紧邻的等长周期。趋势线按单周绘制。缺少周表或分母为零显示「—」。变化拆解是同一差额的不同观察角度，不同维度之间不能重复相加。</p>
     </details>
   </div>
 </main>
-<script src="operations.js"></script>
+<script src="operations.js?v=2"></script>
 <script src="cloud-update.js"></script>
 </body>
 </html>
