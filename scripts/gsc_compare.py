@@ -144,19 +144,40 @@ def reconcile_days(auto, manual, week, urls):
 
 
 def scope_summary(filtered, control, week, urls):
-    """Measure the scope change from page totals, never from partial country rows."""
+    """Separate visible India rows from the non-additive page/country gap."""
     delta = [0, 0]
+    india = [0, 0]
+    unallocated = [0, 0]
+    different = mismatch = 0
     for slug, url in urls.items():
         rel = f'landing-page-data/{slug}/{week}'
+        countries = read_table(control / rel / '国家_地区.csv')
+        remaining = read_table(filtered / rel / '国家_地区.csv')
+        if '印度' in remaining:
+            raise ValueError('过滤后仍发现印度')
+        non_india = {k: v[:2] for k, v in countries.items() if k != '印度'}
+        different += non_india != {k: v[:2] for k, v in remaining.items()}
         for i, path in enumerate((control / rel, filtered / rel)):
             rows = read_table(path / '网页.csv')
             if set(rows) != {url}:
                 raise ValueError('对照网页范围错误')
+            if i == 1:
+                mismatch += any(rows[url][j] != sum(v[j] for v in non_india.values())
+                                for j in (0, 1))
             for j in (0, 1):
                 delta[j] += rows[url][j] * (1 if i == 0 else -1)
+                if i == 0:
+                    if '印度' in countries:
+                        india[j] += countries['印度'][j]
+                    unallocated[j] += rows[url][j] - sum(v[j] for v in countries.values())
     return (f'## {week} · 主采集排除印度（未发布）\n\n'
             f'{len(urls)} 个页面均已检查，过滤后国家表未出现印度。'
-            f'全地区减排除印度的网页合计差额 · 点击 {delta[0]:+d}，展示 {delta[1]:+d}。')
+            f'全地区减排除印度的网页合计差额 · 点击 {delta[0]:+d}，展示 {delta[1]:+d}。\n\n'
+            f'全地区定稿国家表中可见印度 · 点击 {india[0]}，展示 {india[1]}。'
+            f'全地区网页与国家明细差额 · 点击 {unallocated[0]:+d}，展示 {unallocated[1]:+d}。'
+            '此差额不能归到印度。\n\n'
+            f'非印度国家明细计数变化 {different} 页，排除印度网页与原非印度明细合计不符 {mismatch} 页。'
+            '跨期比较应使用相同的国家筛选条件。')
 
 
 def audit(auto, manual, week, urls):

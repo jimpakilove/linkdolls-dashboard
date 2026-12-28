@@ -83,10 +83,12 @@ class GscTests(unittest.TestCase):
             g.collect(self.client, START, self.out, self.urls)
         self.assertFalse(self.out.exists())
 
-    @patch.object(g, 'country_name', return_value='美国')
+    @patch.object(g, 'country_name', side_effect={'usa': '美国', 'ind': '印度'}.__getitem__)
     def test_separate_control(self, _):
         def worldwide(start, dim, url=None, *, exclude_india=True):
             rows = fake_rows(start, dim, url)
+            if not exclude_india and dim == 'country':
+                rows['ind'] = [2, 8, '25%', '2.40']
             if not exclude_india and dim in ('page', 'date'):
                 for row in rows.values():
                     row[0] *= 2
@@ -98,7 +100,11 @@ class GscTests(unittest.TestCase):
         g.collect(self.client, START, control, self.urls, exclude_india=False)
         self.assertIn('排除印度', read_table(self.path / g.FILTER)['国家/地区'])
         self.assertNotIn('国家/地区', read_table(control / self.path.relative_to(self.out) / g.FILTER))
-        self.assertIn('点击 +7，展示 +28', scope_summary(self.out, control, WEEK, self.urls))
+        report = scope_summary(self.out, control, WEEK, self.urls)
+        self.assertIn('点击 +7，展示 +28', report)
+        self.assertIn('可见印度 · 点击 2，展示 8', report)
+        self.assertIn('网页与国家明细差额 · 点击 +5，展示 +20', report)
+        self.assertIn('合计不符 0 页', report)
         self.assertIn('不可比', audit(control, self.out, WEEK, self.urls))
 
     def test_explicit_zero_day(self):
