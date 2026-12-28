@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import gsc_collect as g
-from gsc_compare import audit, compare, read_table
+from gsc_compare import audit, compare, read_table, scope_summary
 sys.path.insert(0, str(g.ROOT / 'landing-page-data'))
 import aggregate_detail as dashboard
 
@@ -15,7 +15,7 @@ URL = g.ORIGIN
 WEEK = 'w10_2026-03-02'
 
 
-def fake_rows(start, dimension, url=None):
+def fake_rows(start, dimension, url=None, *, exclude_india=True):
     if dimension == 'date':
         return {day: [1, 4, '25.00%', '2.40'] for day in g.dates(start)}
     if dimension == 'searchAppearance':
@@ -38,6 +38,7 @@ class GscTests(unittest.TestCase):
 
     def test_scope(self):
         pages = g.pages()
+        self.assertNotIn('sex-doll-videos', pages)
         self.assertEqual(pages['linkdolls.com'], URL)
         self.assertTrue(pages['in-stock-usa'].endswith('/in-stock-usa-1'))
         for slug, url in pages.items():
@@ -55,7 +56,50 @@ class GscTests(unittest.TestCase):
         self.assertEqual(body['startRow'], 1)
         self.assertEqual(body['dataState'], 'final')
         self.assertEqual(body['dimensionFilterGroups'][0]['filters'],
-                         [dict(dimension='page', operator='equals', expression=URL)])
+                         [dict(dimension='page', operator='equals', expression=URL),
+                          dict(dimension='country', operator='notEquals', expression='IND')])
+
+    def test_all_dimensions(self):
+        api = object.__new__(g.SearchConsole)
+        api.endpoint = 'example'
+        api.request = Mock(return_value=dict(responseAggregationType='byPage'))
+        for dimension in g.TABLES:
+            for exclude in (True, False):
+                api.rows(START, dimension, URL, exclude_india=exclude)
+                group, = api.request.call_args.args[1]['dimensionFilterGroups']
+                self.assertEqual(group['groupType'], 'and')
+                self.assertEqual(group['filters'][0]['expression'], URL)
+                self.assertEqual(group['filters'][1:], [
+                    dict(dimension='country', operator='notEquals', expression='IND')
+                ] if exclude else [])
+
+    def test_reject_india_leak(self):
+        def leaked(start, dim, url=None, **options):
+            if dim == 'country':
+                return {'ind': [1, 4, '25%', '2.4']}
+            return fake_rows(start, dim, url, **options)
+        self.client.rows.side_effect = leaked
+        with self.assertRaisesRegex(RuntimeError, '仍包含印度'):
+            g.collect(self.client, START, self.out, self.urls)
+        self.assertFalse(self.out.exists())
+
+    @patch.object(g, 'country_name', return_value='美国')
+    def test_separate_control(self, _):
+        def worldwide(start, dim, url=None, *, exclude_india=True):
+            rows = fake_rows(start, dim, url)
+            if not exclude_india and dim in ('page', 'date'):
+                for row in rows.values():
+                    row[0] *= 2
+                    row[1] *= 2
+            return rows
+        self.client.rows.side_effect = worldwide
+        control = self.out.parent / 'worldwide'
+        g.collect(self.client, START, self.out, self.urls)
+        g.collect(self.client, START, control, self.urls, exclude_india=False)
+        self.assertIn('排除印度', read_table(self.path / g.FILTER)['国家/地区'])
+        self.assertNotIn('国家/地区', read_table(control / self.path.relative_to(self.out) / g.FILTER))
+        self.assertIn('点击 +7，展示 +28', scope_summary(self.out, control, WEEK, self.urls))
+        self.assertIn('不可比', audit(control, self.out, WEEK, self.urls))
 
     def test_explicit_zero_day(self):
         api = object.__new__(g.SearchConsole)
@@ -81,7 +125,7 @@ class GscTests(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_mismatch(self):
-        def changed(start, dim, url=None):
+        def changed(start, dim, url=None, **options):
             rows = fake_rows(start, dim, url)
             if dim == 'date' and url:
                 rows.pop(str(START))

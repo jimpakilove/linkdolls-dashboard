@@ -19,6 +19,7 @@ ORIGIN = 'https://linkdolls.com/'
 SITES = (ORIGIN,)
 API = 'https://www.googleapis.com/webmasters/v3/sites'
 SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly'
+EXCLUDED_COUNTRY = 'IND'
 TABLES = {
     'page': ('网页.csv', '排名靠前的网页'),
     'date': ('图表.csv', '日期'),
@@ -39,6 +40,8 @@ def pages():
     config = json.loads((ROOT / 'config/cloud-publish-policy.json').read_text())
     urls = {}
     for category in config['required_categories']:
+        if category == 'sex-doll-videos':
+            continue
         if not re.fullmatch('[a-z0-9][a-z0-9.-]*', category) or category in urls:
             raise ValueError('无效或重复的分类')
         slug = 'in-stock-usa-1' if category == 'in-stock-usa' else category
@@ -58,11 +61,14 @@ def dates(start):
     return [(start + timedelta(days=i)).isoformat() for i in range(7)]
 
 
-def filters(start, url):
+def filters(start, url, *, exclude_india=True):
     def fmt(d):
         return f'{d.year}年{d.month}月{d.day}日'
-    return [['过滤器', '值'], ['搜索类型', '网页（基于文本）'],
+    rows = [['过滤器', '值'], ['搜索类型', '网页（基于文本）'],
             ['日期', fmt(start) + '-' + fmt(start + timedelta(days=6))], ['网页', url]]
+    if exclude_india:
+        rows.append(['国家/地区', '排除印度（IND）'])
+    return rows
 
 
 @lru_cache(maxsize=None)
@@ -107,12 +113,15 @@ class SearchConsole:
             time.sleep(2 ** attempt)
         raise RuntimeError('GSC 限流或临时不可用，已重试')
 
-    def rows(self, start, dimension, url=None):
+    def rows(self, start, dimension, url=None, *, exclude_india=True):
         body = dict(startDate=str(start), endDate=dates(start)[-1], type='web',
                     dimensions=[dimension], dataState='final', rowLimit=LIMIT)
         if url:
-            body['dimensionFilterGroups'] = [{'filters': [
-                dict(dimension='page', operator='equals', expression=url)]}]
+            conditions = [dict(dimension='page', operator='equals', expression=url)]
+            if exclude_india:
+                conditions.append(dict(dimension='country', operator='notEquals',
+                                       expression=EXCLUDED_COUNTRY))
+            body['dimensionFilterGroups'] = [{'groupType': 'and', 'filters': conditions}]
             body['aggregationType'] = 'byPage'
         result = {}
         while True:
@@ -141,11 +150,11 @@ class SearchConsole:
                 return result
 
 
-def collect_page(client, start, url):
-    tables = {FILTER: filters(start, url)}
+def collect_page(client, start, url, *, exclude_india=True):
+    tables = {FILTER: filters(start, url, exclude_india=exclude_india)}
     raw = {}
     for dim, (file, title) in TABLES.items():
-        rows = raw[dim] = client.rows(start, dim, url)
+        rows = raw[dim] = client.rows(start, dim, url, exclude_india=exclude_india)
         if dim == 'page' and set(rows) != {url}:
             raise ValueError('目标网页无有效汇总，保留缺失')
         if dim == 'date':
@@ -157,6 +166,8 @@ def collect_page(client, start, url):
         table = [[title] + METRICS]
         for key, metrics in rows.items():
             if dim == 'country':
+                if exclude_india and key.upper() == EXCLUDED_COUNTRY:
+                    raise ValueError('过滤后的国家表仍包含印度，停止生成')
                 key = country_name(key)
             elif dim == 'device':
                 key = DEVICE.get(key.upper(), key)
@@ -167,10 +178,11 @@ def collect_page(client, start, url):
     return tables
 
 
-def collect(client, start, destination, urls):
+def collect(client, start, destination, urls, *, exclude_india=True):
     week = week_name(start)
     if destination.exists():
         raise ValueError('必须使用新的输出目录，禁止覆盖原表')
+    # Only the property-level readiness check is independent of country filters.
     finalized = client.rows(start, 'date')
     if set(finalized) != set(dates(start)):
         return False
@@ -179,7 +191,7 @@ def collect(client, start, destination, urls):
         stage = Path(tmp) / 'result'
         for slug, url in urls.items():
             try:
-                tables = collect_page(client, start, url)
+                tables = collect_page(client, start, url, exclude_india=exclude_india)
             except (RuntimeError, ValueError) as exc:
                 raise RuntimeError(f'{slug} · {exc}') from None
             folder = stage / 'landing-page-data' / slug / week
@@ -200,17 +212,24 @@ def main():
     args = parser.parse_args()
     week = week_name(args.week_start)
     urls = pages()
-    if not collect(SearchConsole(), args.week_start, args.destination, urls):
+    client = SearchConsole()
+    if not collect(client, args.week_start, args.destination, urls):
         print(f'{week} 尚未取得七天已定稿数据，未写文件，未补零。')
         if args.expect_final:
             raise RuntimeError('请稍后复查 GSC 数据覆盖')
         return
-    print(f'{week} · {len(urls)} 页，已生成 {len(urls)*len(FILES)} 份临时 CSV。')
+    print(f'{week} · 排除印度 · {len(urls)} 页，已生成 {len(urls)*len(FILES)} 份临时 CSV。')
     if args.compare_drive:
-        from gsc_compare import audit, download_week
+        from gsc_compare import audit, download_week, scope_summary
         with tempfile.TemporaryDirectory() as reference:
+            # Historical Drive exports include India. Fetch their matching control
+            # separately so differences in geography never look like missing traffic.
+            control = Path(reference) / 'worldwide'
+            if not collect(client, args.week_start, control, urls, exclude_india=False):
+                raise RuntimeError('全地区对照数据尚未定稿')
             download_week(week, urls, Path(reference))
-            summary = audit(args.destination, Path(reference), week, urls)
+            summary = scope_summary(args.destination, control, week, urls)
+            summary += '\n\n' + audit(control, Path(reference), week, urls)
         print(summary)
         if os.getenv('GITHUB_STEP_SUMMARY'):
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:

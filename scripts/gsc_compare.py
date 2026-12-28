@@ -143,12 +143,30 @@ def reconcile_days(auto, manual, week, urls):
     return out
 
 
+def scope_summary(filtered, control, week, urls):
+    """Measure the scope change from page totals, never from partial country rows."""
+    delta = [0, 0]
+    for slug, url in urls.items():
+        rel = f'landing-page-data/{slug}/{week}'
+        for i, path in enumerate((control / rel, filtered / rel)):
+            rows = read_table(path / '网页.csv')
+            if set(rows) != {url}:
+                raise ValueError('对照网页范围错误')
+            for j in (0, 1):
+                delta[j] += rows[url][j] * (1 if i == 0 else -1)
+    return (f'## {week} · 主采集排除印度（未发布）\n\n'
+            f'{len(urls)} 个页面均已检查，过滤后国家表未出现印度。'
+            f'全地区减排除印度的网页合计差额 · 点击 {delta[0]:+d}，展示 {delta[1]:+d}。')
+
+
 def audit(auto, manual, week, urls):
     results = {}
     for slug in urls:
         rel = f'landing-page-data/{slug}/{week}'
-        results[slug] = [compare(auto / rel / f, manual / rel / f) for f in FILES]
-    summary = [f'## {week} · GSC 只读试运行（未发布）',
+        scope = compare(auto / rel / FILTER, manual / rel / FILTER)
+        results[slug] = [compare(auto / rel / f, manual / rel / f) if scope == '一致'
+                         or f == FILTER else '不可比' for f in FILES]
+    summary = [f'## {week} · 全地区对照与云盘人工表（未发布）',
                '比对顺序为文件、格式、计数、行集、点击率和排名。只列首个差异，自动查询行数可能超过人工导出。',
                '', '|页面|' + '|'.join(FILES) + '|', '|---' * (1 + len(FILES)) + '|']
     for slug, statuses in results.items():
