@@ -1,0 +1,105 @@
+import sys
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+import gsc_collect as g
+from gsc_compare import audit, compare, read_table
+sys.path.insert(0, str(g.ROOT / 'landing-page-data'))
+import aggregate_detail as dashboard
+
+START = date(2026, 3, 2)
+URL = g.ORIGIN
+WEEK = 'w10_2026-03-02'
+
+
+def fake_rows(start, dimension, url=None):
+    if dimension == 'date':
+        return {day: [1, 4, '25.00%', '2.40'] for day in g.dates(start)}
+    if dimension == 'searchAppearance':
+        return {}
+    if dimension == 'query':
+        return {'example': [5, 20, '25.00%', '2.40'], 'a, b': [2, 8, '25.00%', '2.40']}
+    key = dict(page=url, country='usa', device='MOBILE')[dimension]
+    return {key: [7, 28, '25.00%', '2.40']}
+
+
+class GscTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name) / 'new'
+        self.urls = {'linkdolls.com': URL}
+        self.path = self.out / 'landing-page-data' / 'linkdolls.com' / WEEK
+        self.client = Mock()
+        self.client.rows.side_effect = fake_rows
+
+    def test_scope(self):
+        pages = g.pages()
+        self.assertEqual(pages['linkdolls.com'], URL)
+        self.assertTrue(pages['in-stock-usa'].endswith('/in-stock-usa-1'))
+        for slug, url in pages.items():
+            self.assertTrue(dashboard.is_target_url(url, slug))
+
+    def test_pagination(self):
+        api = object.__new__(g.SearchConsole)
+        api.endpoint = 'example'
+        row = dict(keys=['abc'], clicks=2, impressions=8, ctr=.25, position=2.3456)
+        api.request = Mock(side_effect=[dict(rows=[row], responseAggregationType='byPage'),
+                                       dict(responseAggregationType='byPage')])
+        with patch.object(g, 'LIMIT', 1):
+            self.assertEqual(api.rows(START, 'query', URL)['abc'], [2, 8, '25.00%', '2.35'])
+        body = api.request.call_args.args[1]
+        self.assertEqual(body['startRow'], 1)
+        self.assertEqual(body['dataState'], 'final')
+        self.assertEqual(body['dimensionFilterGroups'][0]['filters'],
+                         [dict(dimension='page', operator='equals', expression=URL)])
+
+    def test_wrong_page(self):
+        api = object.__new__(g.SearchConsole)
+        api.endpoint = 'example'
+        api.request = Mock(return_value=dict(responseAggregationType='byPage',
+                                              rows=[dict(keys=[URL+'other'])]))
+        with self.assertRaises(ValueError):
+            api.rows(START, 'page', URL)
+
+    def test_partial(self):
+        self.client.rows.side_effect = None
+        self.client.rows.return_value = {str(START): []}
+        self.assertFalse(g.collect(self.client, START, self.out, self.urls))
+        self.assertFalse(self.out.exists())
+
+    def test_mismatch(self):
+        def changed(start, dim, url=None):
+            rows = fake_rows(start, dim, url)
+            if dim == 'date' and url:
+                rows.pop(str(START))
+            return rows
+        self.client.rows.side_effect = changed
+        with self.assertRaisesRegex(RuntimeError, '周合计'):
+            g.collect(self.client, START, self.out, self.urls)
+        self.assertFalse(self.out.exists())
+
+    @patch.object(g, 'country_name', return_value='美国')
+    def test_roundtrip(self, _):
+        self.assertTrue(g.collect(self.client, START, self.out, self.urls))
+        self.assertEqual(set(f.name for f in self.path.iterdir()), set(g.FILES))
+        self.assertTrue(dashboard.gsc_scope_status(self.path, 'linkdolls.com')['available'])
+        self.assertEqual(dashboard.parse_webpage(self.path / '网页.csv', 'linkdolls.com')['clicks'], 7)
+        self.assertEqual(dashboard.parse_devices(self.path / '设备.csv')[0]['device'], 'mobile')
+        self.assertEqual(dashboard.parse_queries(self.path / '查询数.csv')[0]['kw'], 'example')
+        self.assertIn('a, b', read_table(self.path / '查询数.csv'))
+        self.assertEqual(audit(self.out, self.out, WEEK, self.urls).count('一致 1/1'), 7)
+        with self.assertRaises(ValueError):
+            g.collect(self.client, START, self.out, self.urls)
+        path = self.path / '网页.csv'
+        manual = self.out / '网页.csv'
+        self.assertEqual(compare(path, manual), '缺表')
+        manual.write_text(path.read_text().replace('7,28', '6,28'))
+        self.assertEqual(compare(path, manual), '计数')
+
+    def test_invalid_week(self):
+        with self.assertRaises(ValueError):
+            g.week_name(date(2026, 3, 3))

@@ -1,0 +1,54 @@
+name: GSC weekly audit
+on:
+  schedule:
+    # 11:00 Beijing, first check on Tuesday, retry after finalization on Wed/Fri.
+    - cron: '0 3 * * 2,3,5'
+  workflow_dispatch:
+    inputs:
+      week_start:
+        description: '已结束自然周的周一 YYYY-MM-DD，默认最近一周。只采集对账，不发布。'
+        type: string
+        required: false
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: gsc-audit
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main' && vars.GSC_AUDIT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            config/cloud-publish-policy.json
+            landing-page-data/aggregate_detail.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and test
+        run: |
+          python -m pip install -r scripts/requirements-cloud.txt Babel==2.17.0 pycountry==24.6.1
+          python -B -m unittest discover -s scripts -p 'test_gsc.py'
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Collect finalized data and compare with Drive
+        env:
+          DRIVE_FOLDER_IDS: ${{ vars.DRIVE_FOLDER_IDS }}
+          DRIVE_FOLDER_ID: ${{ vars.DRIVE_FOLDER_ID }}
+          WEEK_START: ${{ inputs.week_start }}
+        run: |
+          args=()
+          if [ -n "$WEEK_START" ]; then args+=(--week-start "$WEEK_START"); fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u +%u)" = 5 ]; then
+            args+=(--expect-final)
+          fi
+          python -B scripts/gsc_collect.py --destination "$RUNNER_TEMP/gsc" --compare-drive "${args[@]}"
