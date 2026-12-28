@@ -57,6 +57,15 @@ class GscTests(unittest.TestCase):
         self.assertEqual(body['dimensionFilterGroups'][0]['filters'],
                          [dict(dimension='page', operator='equals', expression=URL)])
 
+    def test_explicit_zero_day(self):
+        api = object.__new__(g.SearchConsole)
+        api.endpoint = 'example'
+        row = dict(keys=[str(START)], clicks=0, impressions=0, position=0, ctr=0)
+        api.request = Mock(return_value=dict(responseAggregationType='byPage', rows=[row]))
+        self.assertEqual(api.rows(START, 'date', URL), {str(START): [0, 0, '', '']})
+        with self.assertRaises(ValueError):
+            api.rows(START, 'query', URL)
+
     def test_wrong_page(self):
         api = object.__new__(g.SearchConsole)
         api.endpoint = 'example'

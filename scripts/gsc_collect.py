@@ -124,6 +124,10 @@ class SearchConsole:
                 key, = row['keys']
                 if not key or key in result or (dimension == 'page' and key != url):
                     raise ValueError('GSC 键为空、重复或网页范围错误')
+                # An explicit empty day differs from a missing date. No CTR/rank exists.
+                if dimension == 'date' and row['clicks'] == row['impressions'] == 0:
+                    result[key] = [0, 0, '', '']
+                    continue
                 values = [row[k] for k in ('clicks', 'impressions', 'ctr', 'position')]
                 if not all(math.isfinite(v) and v >= 0 for v in values):
                     raise ValueError('GSC 指标无效')

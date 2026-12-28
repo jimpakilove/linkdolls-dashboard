@@ -80,7 +80,7 @@ def read_table(path):
             result[key] = values[0]
         else:
             clicks, impressions, ctr, rank = values
-            result[key] = (int(clicks), int(impressions), float(ctr.rstrip('%') or 0),
+            result[key] = (int(clicks), int(impressions), float(ctr.rstrip('%')) if ctr else None,
                            float(rank) if rank else None)
     return result
 
