@@ -1,5 +1,7 @@
 """Compare seven GSC exports per page. Keep individual rows off public runners' logs."""
 from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
+from datetime import date
 import csv
 import hashlib
 import json
@@ -7,7 +9,7 @@ import os
 import re
 
 from drive_snapshot import Drive, FIELDS, FOLDER
-from gsc_collect import FILES, FILTER, TABLES, METRICS
+from gsc_collect import FILES, FILTER, TABLES, METRICS, dates
 
 
 def children(drive, parent, names, folders):
@@ -106,6 +108,41 @@ def compare(auto, manual):
     return '一致'
 
 
+def reconcile_days(auto, manual, week, urls):
+    # Only publish counts of mismatches and combined deltas, never individual CSV rows.
+    days = dates(date.fromisoformat(week.split('_')[1]))
+    changed = Counter()
+    delta = {day: [0, 0] for day in days}
+    comparable = last_day = sum_ok = 0
+    for slug in urls:
+        rel = f'landing-page-data/{slug}/{week}'
+        if compare(auto / rel / FILTER, manual / rel / FILTER) != '一致':
+            continue
+        try:
+            a, b = [read_table(folder / rel / '图表.csv') for folder in (auto, manual)]
+            page = read_table(manual / rel / '网页.csv')
+        except (ValueError, csv.Error, FileNotFoundError):
+            continue
+        if set(a) != set(days) or set(b) != set(days) or set(page) != {urls[slug]}:
+            continue
+        comparable += 1
+        sum_ok += all(sum(row[i] for row in b.values()) == page[urls[slug]][i] for i in (0, 1))
+        diff = [day for day in days if a[day][:2] != b[day][:2]]
+        last_day += diff == days[-1:]
+        changed.update(diff)
+        for day in diff:
+            for i in (0, 1):
+                delta[day][i] += a[day][i] - b[day][i]
+    out = [f'逐日可比 {comparable}/{len(urls)} 页，人工日表与人工周表计数相符 {sum_ok} 页，'
+           f'仅周日计数有差异 {last_day} 页。差额按接口定稿减人工导出计算。']
+    if comparable:
+        for day in days:
+            out.append(f'{day} · 计数差异 {changed[day]} 页，点击 {delta[day][0]:+d}，展示 {delta[day][1]:+d}。')
+        out.append(f'周合计差额 · 点击 {sum(r[0] for r in delta.values()):+d}，'
+                   f'展示 {sum(r[1] for r in delta.values()):+d}。')
+    return out
+
+
 def audit(auto, manual, week, urls):
     results = {}
     for slug in urls:
@@ -118,4 +155,5 @@ def audit(auto, manual, week, urls):
         summary.append('|' + slug + '|' + '|'.join(statuses) + '|')
     for name, statuses in zip(FILES, zip(*results.values())):
         summary.append(f'\n{name} 一致 {statuses.count("一致")}/{len(urls)}，缺表 {statuses.count("缺表")}。')
+    summary.extend('\n' + line for line in reconcile_days(auto, manual, week, urls))
     return '\n'.join(summary)

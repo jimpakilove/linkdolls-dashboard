@@ -109,6 +109,19 @@ class GscTests(unittest.TestCase):
         manual.write_text(path.read_text().replace('7,28', '6,28'))
         self.assertEqual(compare(path, manual), '计数')
 
+    @patch.object(g, 'country_name', return_value='美国')
+    def test_deltas(self, _):
+        import shutil
+        g.collect(self.client, START, self.out, self.urls)
+        old = self.out.parent / 'reference'
+        shutil.copytree(self.out, old)
+        day = old / self.path.relative_to(self.out) / '图表.csv'
+        day.write_text(day.read_text().replace('03-08,1,4', '03-08,0,2'))
+        report = audit(self.out, old, WEEK, self.urls)
+        self.assertIn('仅周日计数有差异 1 页', report)
+        self.assertIn('周合计差额 · 点击 +1，展示 +2', report)
+        self.assertNotIn('a, b', report)
+
     def test_invalid_week(self):
         with self.assertRaises(ValueError):
             g.week_name(date(2026, 3, 3))

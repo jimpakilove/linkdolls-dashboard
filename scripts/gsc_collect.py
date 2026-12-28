@@ -134,7 +134,9 @@ class SearchConsole:
                 clicks, impressions, ctr, position = values
                 if clicks != int(clicks) or impressions != int(impressions) or not impressions:
                     raise ValueError('GSC 计数无效')
-                result[key] = [int(clicks), int(impressions), f'{ctr*100:.2f}%', f'{position:.2f}']
+                # The UI exports one decimal place for daily position, two elsewhere.
+                rank = f'{position:.1f}' if dimension == 'date' else f'{position:.2f}'
+                result[key] = [int(clicks), int(impressions), f'{ctr*100:.2f}%', rank]
             if len(rows) < LIMIT:
                 return result
 
