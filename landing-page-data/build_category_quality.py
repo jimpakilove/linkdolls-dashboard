@@ -16,6 +16,8 @@ DEFAULT_PRODUCT_RULES = {
     "min_views": 30,
     "min_cart_intensity": 2.0,
     "max_bounce_rate": 40.0,
+    "min_category_clicks": 3,
+    "top_n": 10,
 }
 MIN_PAGE_SESSIONS = 30
 WINDOW_SIZE = 4
@@ -230,6 +232,7 @@ def category_products(slug, products, product_week_index, window_dates):
             and item["cartIntensity"] >= DEFAULT_PRODUCT_RULES["min_cart_intensity"]
             and item["bounceRate"] is not None
             and item["bounceRate"] <= DEFAULT_PRODUCT_RULES["max_bounce_rate"]
+            and item["categoryClicks"] >= DEFAULT_PRODUCT_RULES["min_category_clicks"]
         )
         reasons = []
         if item["windowCoverage"] != len(window_dates):
@@ -242,6 +245,8 @@ def category_products(slug, products, product_week_index, window_dates):
             reasons.append("加购强度未达标")
         if item["bounceRate"] is None or item["bounceRate"] > DEFAULT_PRODUCT_RULES["max_bounce_rate"]:
             reasons.append("商品跳出率偏高")
+        if item["categoryClicks"] < DEFAULT_PRODUCT_RULES["min_category_clicks"]:
+            reasons.append("该分类页近期点击证据不足")
         item["reasons"] = reasons
     candidates.sort(
         key=lambda x: (
@@ -298,11 +303,23 @@ def build_quality_data(detail, pdp, target_rows, generated_at=None, preview=Fals
             "q4ConversionTarget": target.get("q4ConversionTarget"),
             "latest": weekly[-1],
             "rolling4w": rolling,
+            "monthly": {
+                **rolling,
+                "basis": "rolling_4_complete_weeks",
+                "label": "近4个完整周（28天滚动窗口）",
+            },
             "weekly": weekly,
         }
         if page_type == "collection":
             item["products"] = category_products(slug, products, pdp_week_index, window_dates)
-            item["qualifiedProductCount"] = sum(1 for p in item["products"] if p["qualified"])
+            qualified = [p for p in item["products"] if p["qualified"]]
+            item["qualifiedProductCount"] = len(qualified)
+            item["recommendations"] = qualified[:DEFAULT_PRODUCT_RULES["top_n"]]
+            item["recommendationCount"] = len(item["recommendations"])
+            item["nearMisses"] = (
+                [p for p in item["products"] if not p["qualified"]][:3]
+                if len(item["recommendations"]) < DEFAULT_PRODUCT_RULES["top_n"] else []
+            )
             categories.append(item)
         else:
             other_pages.append(item)
@@ -372,6 +389,35 @@ def build_quality_data(detail, pdp, target_rows, generated_at=None, preview=Fals
             "警示" if len(failures) >= 2 else "提醒" if failures else "正常"
         )
 
+        monthly_alerts = []
+        if insufficient:
+            monthly_status = "数据不足"
+        else:
+            if cart_median is not None and metric["addToCartRate"] < cart_median:
+                monthly_alerts.append({
+                    "key": "addToCartRate",
+                    "label": "月度加购率偏低",
+                    "value": metric["addToCartRate"],
+                    "threshold": cart_median,
+                    "detail": f'近4周加购率低于同类分类页中位数（{cart_median:.2f}%）',
+                })
+            target = item.get("q4ConversionTarget")
+            if target is not None and metric["conversionRate"] < target:
+                monthly_alerts.append({
+                    "key": "conversionRate",
+                    "label": "月度转化率未达目标",
+                    "value": metric["conversionRate"],
+                    "threshold": target,
+                    "detail": f'近4周转化率低于该页 Q4 目标（{target:.2f}%）',
+                })
+            monthly_status = (
+                "不合格" if len(monthly_alerts) >= 2 else
+                "关注" if len(monthly_alerts) == 1 else
+                "达标"
+            )
+        item["monthlyAlerts"] = monthly_alerts
+        item["monthlyStatus"] = monthly_status
+
     categories.sort(key=lambda x: (
         {"不合格": 0, "关注": 1, "数据不足": 2, "达标": 3}.get(x["status"], 4),
         -len(x["failures"]),
@@ -390,6 +436,7 @@ def build_quality_data(detail, pdp, target_rows, generated_at=None, preview=Fals
         "preview": bool(preview),
         "previewNote": preview_note,
         "benchmarks": benchmarks,
+        "monthlyBasis": "近4个完整周（28天滚动窗口）；源数据为周汇总，不能伪装成自然月日级精确值",
         "productRules": dict(DEFAULT_PRODUCT_RULES),
         "categories": categories,
         "otherPages": other_pages,
@@ -400,6 +447,10 @@ def build_quality_data(detail, pdp, target_rows, generated_at=None, preview=Fals
             "healthy": sum(1 for x in categories if x["status"] == "达标"),
             "insufficient": sum(1 for x in categories if x["status"] == "数据不足"),
             "qualifiedProducts": sum(x["qualifiedProductCount"] for x in categories),
+            "monthlyUnqualified": sum(1 for x in categories if x["monthlyStatus"] == "不合格"),
+            "monthlyWatch": sum(1 for x in categories if x["monthlyStatus"] == "关注"),
+            "monthlyHealthy": sum(1 for x in categories if x["monthlyStatus"] == "达标"),
+            "recommendationSlots": sum(x["recommendationCount"] for x in categories),
         },
     }
 
