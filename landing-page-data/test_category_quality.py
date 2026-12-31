@@ -3,7 +3,7 @@ import unittest
 from build_category_quality import build_quality_data
 
 
-def page_record(week, active=100, sessions=100, adds=5, purchases=1, bounce=0.4, available=True):
+def page_record(week, active=100, sessions=120, adds=8, purchases=3, bounce=0.25, available=True):
     return {
         "weekFolder": week,
         "ga4": {"available": available, "activeUsers": active},
@@ -16,9 +16,12 @@ def page_record(week, active=100, sessions=100, adds=5, purchases=1, bounce=0.4,
 
 class CategoryQualityTests(unittest.TestCase):
     def fixture(self):
-        weeks = ["w10_2026-03-02", "w11_2026-03-09", "w12_2026-03-16", "w13_2026-03-23"]
+        weeks = [
+            "w06_2026-02-02", "w07_2026-02-09", "w08_2026-02-16", "w09_2026-02-23",
+            "w10_2026-03-02", "w11_2026-03-09", "w12_2026-03-16", "w13_2026-03-23",
+        ]
         good = {w: page_record(w) for w in weeks}
-        weak = {w: page_record(w, active=10, adds=0, purchases=0, bounce=0.8) for w in weeks}
+        weak = {w: page_record(w, active=10, sessions=120, adds=0, purchases=0, bounce=0.8) for w in weeks}
         weak["w13_2026-03-23"] = page_record("w13_2026-03-23", available=False)
         detail = {
             "stats": {"weeks": weeks},
@@ -29,17 +32,18 @@ class CategoryQualityTests(unittest.TestCase):
             },
             "data": {"test": good, "weak": weak, "content": good},
         }
-        product = {
+        product_template = {
             "code": "a123", "name": "A123 Product",
-            "weeklyViews": [40, 40, 40, 40],
-            "weeklyUsers": [100, 100, 100, 100],
-            "weeklyCarts": [4, 4, 4, 4],
-            "weeklyBounce": [20, 20, 20, 20],
+            "weeklyViews": [40] * 8, "weeklyUsers": [100] * 8,
+            "weeklyCarts": [4] * 8, "weeklyBounce": [20] * 8,
             "trafficSources": [{
-                "slug": "test", "clicks": 10, "weeklyClicks": [1, 2, 3, 4],
+                "slug": "test", "clicks": 80, "weeklyClicks": [10] * 8,
             }],
         }
-        pdp = {"weekStarts": [w.split("_")[1] for w in weeks], "products": [product]}
+        pdp = {
+            "weekStarts": [w.split("_")[1] for w in weeks],
+            "products": [dict(product_template)],
+        }
         targets = [
             {"着陆页": "/collections/test", "负责人": "owner-a", "q4转化率": "0.50%"},
             {"着陆页": "/collections/weak", "负责人": "owner-b", "q4转化率": "0.50%"},
@@ -47,43 +51,72 @@ class CategoryQualityTests(unittest.TestCase):
         ]
         return detail, pdp, targets
 
-    def test_collection_metrics_and_product_recommendation(self):
+    def test_monthly_metrics_and_non_overlapping_comparison(self):
         detail, pdp, targets = self.fixture()
-        result = build_quality_data(detail, pdp, targets, generated_at="2026-12-30T10:00:00+08:00")
-        self.assertEqual(result["latestWeek"], "w13_2026-03-23")
-        self.assertEqual(len(result["categories"]), 2)
+        result = build_quality_data(detail, pdp, targets, generated_at="2026-12-31T10:00:00+08:00")
         good = next(x for x in result["categories"] if x["slug"] == "test")
-        self.assertAlmostEqual(good["rolling4w"]["activeUsersAvg"], 100)
-        self.assertAlmostEqual(good["rolling4w"]["addToCartRate"], 5)
-        self.assertAlmostEqual(good["rolling4w"]["conversionRate"], 1)
-        self.assertAlmostEqual(good["rolling4w"]["bounceRate"], 40)
-        self.assertEqual(good["products"][0]["code"], "a123")
-        self.assertTrue(good["products"][0]["qualified"])
-        self.assertEqual(good["qualifiedProductCount"], 1)
+        self.assertEqual(len(result["currentWindowWeeks"]), 4)
+        self.assertEqual(len(result["previousWindowWeeks"]), 4)
+        self.assertAlmostEqual(good["monthly"]["addToCartRate"], 8 / 120 * 100)
+        self.assertAlmostEqual(good["monthly"]["conversionRate"], 3 / 120 * 100)
+        self.assertEqual(good["monthly"]["trend"]["addToCartRate"], "持平")
+        self.assertEqual(good["monthlyStatus"], "达标")
 
-    def test_missing_data_is_not_misclassified_as_zero(self):
+    def test_missing_data_is_not_treated_as_zero(self):
         detail, pdp, targets = self.fixture()
         result = build_quality_data(detail, pdp, targets)
         weak = next(x for x in result["categories"] if x["slug"] == "weak")
-        self.assertEqual(weak["status"], "数据不足")
-        self.assertEqual(weak["rolling4w"]["coverage"], 3)
-        self.assertTrue(weak["rolling4w"]["missing"])
+        self.assertEqual(weak["monthlyStatus"], "数据不足")
+        self.assertEqual(weak["monthly"]["coverage"], 3)
+        self.assertTrue(weak["monthly"]["missing"])
 
-    def test_non_collection_pages_are_not_in_category_alert_cohort(self):
+    def test_non_collection_pages_are_excluded(self):
         detail, pdp, targets = self.fixture()
         result = build_quality_data(detail, pdp, targets)
-        self.assertEqual([x["slug"] for x in result["otherPages"]], ["content"])
+        self.assertEqual(len(result["categories"]), 2)
         self.assertNotIn("content", [x["slug"] for x in result["categories"]])
 
-    def test_product_thresholds_require_volume_and_low_bounce(self):
+    def test_top_ten_only_contains_qualified_products(self):
         detail, pdp, targets = self.fixture()
-        product = pdp["products"][0]
-        product["weeklyViews"] = [2, 2, 2, 2]
-        product["weeklyCarts"] = [8, 8, 8, 8]
+        template = pdp["products"][0]
+        pdp["products"] = []
+        for index in range(12):
+            product = dict(template)
+            product["code"] = f"a{200 + index}"
+            product["name"] = f"A{200 + index} Test Product"
+            product["trafficSources"] = [{
+                "slug": "test", "clicks": 80, "weeklyClicks": [10] * 8,
+            }]
+            pdp["products"].append(product)
         result = build_quality_data(detail, pdp, targets)
         good = next(x for x in result["categories"] if x["slug"] == "test")
-        self.assertFalse(good["products"][0]["qualified"])
-        self.assertIn("商品浏览样本不足", good["products"][0]["reasons"])
+        self.assertEqual(good["qualifiedProductCount"], 12)
+        self.assertEqual(len(good["recommendations"]), 10)
+        self.assertTrue(all(x["qualified"] for x in good["recommendations"]))
+
+    def test_product_requires_current_category_clicks(self):
+        detail, pdp, targets = self.fixture()
+        pdp["products"][0]["trafficSources"][0]["weeklyClicks"] = [10, 10, 10, 10, 0, 0, 0, 0]
+        result = build_quality_data(detail, pdp, targets)
+        good = next(x for x in result["categories"] if x["slug"] == "test")
+        self.assertFalse(good["recommendations"])
+        self.assertIn("该分类页近期点击证据不足", good["nearMisses"][0]["reasons"])
+
+    def test_owner_report_has_actionable_tasks(self):
+        detail, pdp, targets = self.fixture()
+        result = build_quality_data(detail, pdp, targets)
+        owner = next(x for x in result["ownerReports"] if x["owner"] == "owner-b")
+        self.assertEqual(owner["insufficient"], 1)
+        self.assertTrue(owner["tasks"])
+        self.assertTrue(owner["tasks"][0]["actions"])
+
+    def test_missing_previous_period_does_not_fake_zero_change(self):
+        detail, pdp, targets = self.fixture()
+        detail["stats"]["weeks"] = detail["stats"]["weeks"][-4:]
+        result = build_quality_data(detail, pdp, targets)
+        good = next(x for x in result["categories"] if x["slug"] == "test")
+        self.assertIsNone(good["monthly"]["change"]["addToCartRatePp"])
+        self.assertEqual(good["monthly"]["trend"]["addToCartRate"], "基准期不足")
 
 
 if __name__ == "__main__":
