@@ -55,12 +55,17 @@ function renderProducts(){
  };draw();$("category").onchange=draw;
 }
 function renderOwners(){
- $("ownersList").innerHTML=D.ownerReports.map(o=>'<article class="owner"><b>'+esc(o.owner)+'</b><div class="sub">'+o.pageCount+' 页 · 不合格 '+o.unqualified+' · 关注 '+o.watch+' · 数据不足 '+o.insufficient+' · 推荐位 '+o.recommendationSlots+'</div>'+
- (o.tasks.length?o.tasks.map(t=>'<div class="task"><b>'+esc(t.priority)+' · '+esc(t.slug)+'</b> '+pill(t.status)+'<div class="sub">'+esc(t.alerts.join("、"))+'</div><ul>'+t.actions.map(a=>'<li>'+esc(a)+'</li>').join("")+'</ul></div>').join(""):'<div class="empty">当前没有整改任务</div>')+'</article>').join("");
+ $("ownersList").innerHTML=D.ownerReports.map(function(o){
+  const tasks=o.tasks.map(function(t){
+   const actions=t.actions.map(function(a){return '<li>'+esc(a)+'</li>';}).join("");
+   return '<div class="task"><b>'+esc(t.priority)+' · '+esc(t.slug)+'</b> '+pill(t.status)+'<div class="sub">'+esc(t.alerts.join("、"))+'</div><ul>'+actions+'</ul></div>';
+  }).join("");
+  return '<article class="owner"><b>'+esc(o.owner)+'</b><div class="sub">'+o.pageCount+' 页 · 不合格 '+o.unqualified+' · 关注 '+o.watch+' · 数据不足 '+o.insufficient+' · 推荐位 '+o.recommendationSlots+'</div>'+(tasks||'<div class="empty">当前没有整改任务</div>')+'</article>';
+ }).join("");
 }
 function renderQuality(){
  const b=D.benchmarks,r=D.recommendationRules;
- $("qualityInfo").innerHTML='<p>'+esc(D.monthlyBasis)+'</p><p>'+esc(D.activeUserNote)+'</p><p>'+esc(D.productMetricNote)+'</p><p>'+esc(D.automationNote)+'</p><div class="sub">页面基准：活跃 P25 '+n(b.activeUsersP25,1)+'；加购中位数 '+pct(b.addToCartRateMedian)+'；转化中位数 '+pct(b.conversionRateMedian)+'；跳出 P75 '+pct(b.bounceRateP75)+'。</div><h4>产品推荐门槛</h4><ul><li>周均商品活跃用户 ≥ '+r.min_avg_weekly_active_users+'</li><li>商品浏览 ≥ '+r.min_views+'</li><li>加购强度 ≥ '+r.min_cart_intensity+'%</li><li>商品跳出率 ≤ '+r.max_bounce_rate+'%</li><li>分类页点击 ≥ '+r.min_category_clicks+'</li><li>最多推荐 '+r.top_n+' 个，不足不凑数。</li></ul><h4>数据来源警告</h4>'+D.dataWarnings.map(x=>'<div class="alert">'+esc(x)+'</div>').join("")};
+ $("qualityInfo").innerHTML='<p>'+esc(D.monthlyBasis)+'</p><p>'+esc(D.activeUserNote)+'</p><p>'+esc(D.productMetricNote)+'</p><p>'+esc(D.automationNote)+'</p><div class="sub">页面基准：活跃 P25 '+n(b.activeUsersP25,1)+'；加购中位数 '+pct(b.addToCartRateMedian)+'；转化中位数 '+pct(b.conversionRateMedian)+'；跳出 P75 '+pct(b.bounceRateP75)+'。</div><h4>产品推荐门槛</h4><ul><li>周均商品活跃用户 ≥ '+r.min_avg_weekly_active_users+'</li><li>商品浏览 ≥ '+r.min_views+'</li><li>加购强度 ≥ '+r.min_cart_intensity+'%</li><li>商品跳出率 ≤ '+r.max_bounce_rate+'%</li><li>分类页点击 ≥ '+r.min_category_clicks+'</li><li>最多推荐 '+r.top_n+' 个，不足不凑数。</li></ul><h4>数据来源警告</h4>'+D.dataWarnings.map(x=>'<div class="alert">'+esc(x)+'</div>').join("");
 }
 function download(name,rows){const csv=rows.map(r=>r.map(x=>'"'+String(x??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"});const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
 function exportProducts(){const rows=[["分类","排名","SKU","产品","评分","周均活跃","浏览","加购件数","加购强度","商品跳出率","分类点击"]];D.categories.forEach(c=>c.recommendations.forEach((p,i)=>rows.push([c.slug,i+1,p.code,p.name,p.score,p.activeUsersAvg,p.views,p.cartAdds,p.cartIntensity,p.bounceRate,p.categoryClicks])));download("linkdolls_weekly_top10.csv",rows);}
