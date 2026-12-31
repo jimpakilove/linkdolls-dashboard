@@ -44,7 +44,7 @@ const iso=w=>w.slice(4), wk=w=>w.slice(0,3).toUpperCase();
 const day=(w,n=0)=>new Date(Date.parse(iso(w))+n*86400000);
 const stamp=(w,n=0)=>day(w,n).toISOString().slice(0,10);
 const md=(w,n=0)=>stamp(w,n).slice(5).replace('-','/');
-const range=ws=>ws.length?md(ws[0])+'–'+md(ws.at(-1),6):'暂无完整周期';
+const range=ws=>ws.length?iso(ws[0])+' – '+stamp(ws.at(-1),6):'暂无完整周期';
 function periods(weeks,end,span){
   const index=new Map(weeks.map(w=>[iso(w),w]));
   const interval=(length,offset)=>Array.from({length},(_,i)=>index.get(stamp(end,(i+1-offset-length)*7))||null);
@@ -69,17 +69,21 @@ function calendarGoal(db,ws,f,k,plan=1){
   const site=!f.page&&!f.owner;
   if(site&&k!=='sales')return null;
   const keys=site?[]:paths(db,f);
-  if(!site&&(!keys.length||keys.some(p=>!db.targets[p])))return null;
+  if(!site&&!keys.length)return null;
   let total=0;
   for(const w of ws)for(let i=0;i<7;i++){
     const date=day(w,i), y=date.getUTCFullYear(), m=date.getUTCMonth();
-    if(y!==2026)return null;
-    if(site)total+=(plan===2?800000:600000)/12/new Date(Date.UTC(y,m+1,0)).getUTCDate();
-    else {
+    if(site) {
+      // T1/T2 are only configured for the 2026 site plan.
+      if(y!==2026)return null;
+      total+=(plan===2?800000:600000)/12/new Date(Date.UTC(y,m+1,0)).getUTCDate();
+    } else {
+      const targets=db.targetsByYear?.[y] ?? (y===2026?db.targets:null);
+      if(!targets)return null;
       const q=Math.floor(m/3);
       const days=(Date.UTC(y,(q+1)*3,1)-Date.UTC(y,q*3,1))/86400000;
       for(const key of keys){
-        const target=db.targets[key]?.[q]?.[k];
+        const target=targets[key]?.[q]?.[k];
         if(!valid(target))return null;
         total+=target/days;
       }
@@ -472,7 +476,7 @@ function mount(db){
   for(const orders of Object.values(db.products))for(const tx of orders)for(const x of tx.items){allowed.brand.add(x.brand);allowed.sku.add(x.sku)}
   for(const list of Object.values(db.productViews))for(const [brand,,sku] of list){allowed.brand.add(brand);allowed.sku.add(sku)}
   const opt=(key,label)=>`<option value="${esc(key)}">${esc(label)}</option>`;
-  $('end').innerHTML=[...weeks].reverse().map(w=>opt(w,`${wk(w)} · ${md(w,6)}`)).join('');
+  $('end').innerHTML=[...weeks].reverse().map(w=>opt(w,`${iso(w).slice(0,4)} ${wk(w)} · ${md(w,6)}`)).join('');
   $('owner').innerHTML=opt('','全部负责人')+allowed.owner.map(v=>opt(v,pretty(db,'owner',v))).join('');
   const fromUrl=()=>{
     const q=new URLSearchParams(location.search),f={};
@@ -500,7 +504,7 @@ function mount(db){
   function header(){
     const {end,span,plan,f}=state;
     const {win}=ctx;
-    $('period').textContent=`${iso(end).slice(0,4)} 年 · ${range(win.now)}　对比 ${range(win.prev)}`;
+    $('period').textContent=`${range(win.now)}　对比 ${range(win.prev)}`;
     $('owner').value=f.owner||'';
     $('page').innerHTML=opt('','全部页面')+paths(db,{owner:f.owner}).map(p=>opt(p,pretty(db,'page',p))).join('');
     $('page').value=f.page||'';

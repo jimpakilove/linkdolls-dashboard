@@ -16,11 +16,12 @@ const safeSku = key => key === '编码待核' || /^[A-Z]{1,3}\d+[ABKSV]?$/.test(
 const allowedPage = key => Object.hasOwn(db.owners, key)
   || ['@blog', '@checkout', '@unknown', '@other', '@collection', '@pdp'].includes(key);
 
-shape(db, 'weeks products brands owners targets traffic bands views productViews');
+shape(db, 'weeks products brands owners targets targetsByYear traffic bands views productViews');
+assert.deepEqual(db.targetsByYear['2026'], db.targets);
 sameKeys(db.owners, db.targets);
 sameKeys(db.views, db.productViews);
 for (const field of ['products', 'brands', 'traffic']) sameKeys(db.weeks, db[field]);
-for (const targets of Object.values(db.targets)) {
+for (const targets of Object.values(db.targetsByYear).flatMap(year => Object.values(year))) {
   assert.equal(targets.length, 4);
   for (const t of targets) {
     shape(t, 'orders sales');

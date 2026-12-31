@@ -34,7 +34,7 @@ def allowed(path, folder=False):
         # Old Drive exports include " (1)" folders consumed by the existing PDP importer.
         # Preserve those inputs during migration; do not silently change historical counts.
         return len(parts) == 3 and bool(re.fullmatch(r'w\d{2}_\d{4}-\d{2}-\d{2}(?: \(\d+\))?', parts[2]))
-    if path == 'config/target-2026.csv':
+    if path in ('config/target-2026.csv', 'config/target-2027.csv'):
         return True
     if parts[0] == 'orders' and len(parts) == 2:
         return parts[-1].endswith('.csv') and parts[-1].startswith(('订单明细表', 'orders_detail_'))

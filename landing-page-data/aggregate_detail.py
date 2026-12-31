@@ -2,8 +2,8 @@
 """
 完整数据聚合脚本
 - 读取各分类页的周数据（GSC/GA4等）
-- 读取config/pages.csv（目标、负责人）
-- 读取data/orders/orders_2026_Q1.csv（订单数据，按Order tag归因）
+- 读取 config/target-YYYY.csv（年度目标、负责人）
+- 读取 orders/ 下的订单快照，按 Order tag 归因
 - 新增：按产品首字母+周汇总收入（输出 category_revenue.json）
 - 经营周报：首访、客单价、品牌及访问漏斗（输出 operations_data.json）
 """
@@ -100,10 +100,10 @@ def quarter_targets(row):
     ]
 
 
-def load_page_config():
+def load_page_config(year='2026'):
     """读取页面配置"""
     config = {}
-    config_path = BASE_PATH.parent / 'config' / 'target-2026.csv'
+    config_path = BASE_PATH.parent / 'config' / f'target-{year}.csv'
     
     if not config_path.exists():
         print(f"配置文件不存在: {config_path}")
@@ -130,12 +130,30 @@ def load_page_config():
             targets = quarter_targets(row)
             cfg = {'owner': row.get('负责人', '-').strip(), 'targets': targets}
             for i, target in enumerate(targets, 1):
-                cfg[f'q{i}_traffic_goal'] = int(float(row.get(f'q{i}流量目标') or 0))
-                cfg[f'q{i}_revenue_goal'] = int(target['sales'] or 0)
+                traffic = (row.get(f'q{i}流量目标') or '').strip().replace(',', '')
+                cfg[f'q{i}_traffic_goal'] = int(float(traffic)) if traffic else None
+                cfg[f'q{i}_revenue_goal'] = target['sales']
             config[cat] = cfg
     
     print(f"📋 加载配置: {len(config)} 个页面")
     return config
+
+
+def annual_plans(baseline, years):
+    """沿用已配置的页面和负责人。缺少新年配置或单个页面时，目标保持空值。"""
+    plans = {'2026': baseline}
+    for year in sorted(set(years) - {'2026'}):
+        rows = load_page_config(year)
+        plans[year] = {}
+        for slug, original in baseline.items():
+            cfg = rows.get(slug, {})
+            plans[year][slug] = {
+                **dict.fromkeys(original),
+                **cfg,
+                'owner': cfg.get('owner') or original['owner'],
+                'targets': cfg.get('targets') or quarter_targets({}),
+            }
+    return plans
 
 def load_orders_all():
     """读取全部订单快照，并合并重叠导出中的同一商品行。"""
@@ -309,8 +327,8 @@ def normalize_order_tag(tag):
     
     return normalized
 
-def calculate_revenue_by_category(orders_all, category):
-    """按页面归因计算收入数据 - 按季度拆分"""
+def calculate_revenue_by_category(orders_all, category, week_order_ids=None):
+    """输入同一自然年的订单，按季归因。跨季、跨年周另按整周去重。"""
     url_path = f"/collections/{category}"
     if category == 'linkdolls.com':
         url_path = 'linkdolls.com'
@@ -372,7 +390,10 @@ def calculate_revenue_by_category(orders_all, category):
                     week_start = day_value - timedelta(days=day_value.weekday())
                     week_folder = f"w{week_start.isocalendar().week:02d}_{week_start:%Y-%m-%d}"
                     weekly_sales[week_folder] += net_sales
-                    weekly_orders[week_folder].add(get_field(o, 'Order name', '').strip())
+                    order_name = get_field(o, 'Order name', '').strip()
+                    weekly_orders[week_folder].add(order_name)
+                    if week_order_ids is not None:
+                        week_order_ids[week_folder].add(order_name)
         
         products = sorted(
             [{'name': k, 'quantity': v['quantity'], 'sales': round(v['sales'], 2)} for k, v in product_sales.items()],
@@ -382,7 +403,7 @@ def calculate_revenue_by_category(orders_all, category):
         
         monthly_sales = defaultdict(float)
         for o in q_orders:
-            day = get_field(o, 'Day', '').strip()
+            day = normalize_date(get_field(o, 'Day', ''))
             if len(day) >= 7:
                 month = day[5:7]
                 monthly_sales[month] += parse_money(get_field(o, 'Net sales', 0))
@@ -417,20 +438,18 @@ def extract_prefix_from_title(title):
 
 
 def build_week_mapping(weeks_set):
-    """
-    从周文件夹名称构建 W10 → (起始日期, 结束日期) 映射
-    weeks_set: {'w10_2026-03-02', 'w11_2026-03-09', ...}
-    返回: {'W10': ('2026-03-02', '2026-03-08'), 'W11': ('2026-03-09', '2026-03-15'), ...}
-    """
+    """按周一起始日期排列。跨年时显示 ISO 周所属年，避免同名周覆盖。"""
     mapping = {}
-    for wf in weeks_set:
-        match = re.match(r'w(\d+)_(\d{4}-\d{2}-\d{2})', wf)
-        if match:
-            week_num = int(match.group(1))
-            start_str = match.group(2)
-            start_date = datetime.strptime(start_str, '%Y-%m-%d')
-            end_date = start_date + timedelta(days=6)
-            mapping[f'W{week_num}'] = (start_str, end_date.strftime('%Y-%m-%d'))
+    weeks = sorted(weeks_set, key=lambda w: w[4:])
+    multi_year = len({w[4:8] for w in weeks}) > 1
+    for week in weeks:
+        start_date = datetime.strptime(week[4:], '%Y-%m-%d')
+        if start_date.weekday() or start_date.isocalendar().week != int(week[1:3]):
+            raise ValueError(f'周目录的周一日期与 ISO 周次不符：{week}')
+        end_date = start_date + timedelta(days=6)
+        label = (f'{start_date.isocalendar().year}-W{week[1:3]}' if multi_year
+                 else f'W{int(week[1:3])}')
+        mapping[label] = (week[4:], end_date.strftime('%Y-%m-%d'))
     return mapping
 
 
@@ -532,12 +551,17 @@ def physical_orders(orders_all, through):
             yield min(days), tags, items
 
 
-def weekly_operations(orders_all, page_config, weeks):
+def weekly_operations(orders_all, page_config, weeks, plans=None):
     """同一实物订单仅归一个首访入口与客单价档。跨品牌销售按商品拆分。"""
     from brand_lookup import brand_for_order, product_key, weekly_brand_views, weekly_product_views
     from operations_traffic import weekly_traffic
 
     weeks = sorted(weeks, key=lambda w: w.split('_')[1])
+    plans = plans or {'2026': page_config}
+    targets = {
+        year: {slug: cfg.get('targets') or quarter_targets({}) for slug, cfg in plan.items()}
+        for year, plan in plans.items()
+    }
     result = {
         'bands': ORDER_BANDS,
         'weeks': {week: [] for week in weeks},
@@ -549,7 +573,8 @@ def weekly_operations(orders_all, page_config, weeks):
             for week, rows in weekly_product_views(weeks).items()
         },
         'owners': {slug: cfg['owner'] for slug, cfg in page_config.items()},
-        'targets': {slug: cfg.get('targets') or quarter_targets({}) for slug, cfg in page_config.items()},
+        'targets': targets['2026'],
+        'targetsByYear': targets,
         'traffic': weekly_traffic(weeks, page_config),
     }
     if not weeks:
@@ -1006,18 +1031,12 @@ def aggregate_week(category, week_folder):
 # ==================== main ====================
 
 def main():
-    # 加载配置
-    plan = load_page_config()
-    # 分类页沿用原配置，避免每页每周重复嵌入经营周报的四季目标。
-    page_config = {slug: {k: v for k, v in cfg.items() if k != 'targets'} for slug, cfg in plan.items()}
-    print(f"📋 加载配置: {len(page_config)} 个页面")
-    
-    # 加载全部订单
+    baseline = load_page_config()
     orders_all = load_orders_all()
     
     # 只聚合配置中声明的分类，避免把缓存/空目录当成业务分类。
     categories = sorted(
-        category for category in page_config
+        category for category in baseline
         if (BASE_PATH / category).is_dir()
     )
     
@@ -1047,6 +1066,24 @@ def main():
             ):
                 weeks.add(week_folder.name)
     
+    # 订单按交易日分年：跨年周的两段分别归入各自的自然年/季度。
+    week_mapping = build_week_mapping(weeks)
+    years = {day[:4] for period in week_mapping.values() for day in period}
+    orders_by_year = defaultdict(list)
+    through = max((end for _, end in week_mapping.values()), default='')
+    for order in orders_all:
+        day = normalize_date(get_field(order, 'Day'))
+        if day and day <= through:
+            orders_by_year[day[:4]].append(order)
+    plans = annual_plans(baseline, years)
+    config_by_year = {
+        year: {slug: {k: v for k, v in cfg.items() if k != 'targets'} for slug, cfg in plan.items()}
+        for year, plan in plans.items()
+    }
+    revenue_by_year = {year: {} for year in plans}
+    latest_year = max((w[4:8] for w in weeks), default='2026')
+    page_config = config_by_year[latest_year]
+
     # 批量读取每个周的页面浏览数（所有分类共用，按精确路径匹配）
     pageviews_cache = {}
     for week in weeks:
@@ -1058,54 +1095,40 @@ def main():
         all_data[category] = {}
         cat_path = BASE_PATH / category
         
-        # 计算该分类的收入数据（按Order tag归因）
-        revenue_data = calculate_revenue_by_category(orders_all, category)
+        week_order_ids = defaultdict(set)
+        for year, revenue in revenue_by_year.items():
+            revenue[category] = calculate_revenue_by_category(orders_by_year[year], category, week_order_ids)
         
         category_weeks = {p.name for p in cat_path.iterdir() if p.is_dir()
                           and WEEK_FOLDER_PATTERN.match(p.name) and has_week_data_files(p)}
         if target_week:
             category_weeks.add(target_week)
         category_weeks.update(placeholders.get(category, []))
-        for week_name in sorted(category_weeks):
-                weeks.add(week_name)
-                data = aggregate_week(category, week_name)
-                
-                # 注入配置
-                data['config'] = page_config.get(category, {
-                    'owner': '-', 
-                    'q1_traffic_goal': 0, 
-                    'q1_revenue_goal': 0,
-                    'q2_traffic_goal': 0,
-                    'q2_revenue_goal': 0,
-                    'q3_traffic_goal': 0,
-                    'q3_revenue_goal': 0,
-                    'q4_traffic_goal': 0,
-                    'q4_revenue_goal': 0
-                })
-                
-                # 注入收入数据
-                data['revenue'] = revenue_data
-                
-                # 从缓存注入页面浏览数（覆盖原来的空数据）
-                if week_name in pageviews_cache:
-                    cached = pageviews_cache[week_name].get(category, {})
-                    if cached:
-                        data['ga4'] = cached
-                        if data['ga4']['pageviews'] > 0:
-                            data['hasData'] = True
-                
-                all_data[category][week_name] = data
+        for week_name in sorted(category_weeks, key=lambda w: w[4:]):
+            data = aggregate_week(category, week_name)
+            year = week_name[4:8]
+            data['config'] = config_by_year[year][category]
+            data['revenue'] = revenue_by_year[year][category]
+            data['weeklyOrders'] = len(week_order_ids[week_name])
+            cached = pageviews_cache[week_name].get(category, {})
+            if cached:
+                data['ga4'] = cached
+                if cached['pageviews'] > 0:
+                    data['hasData'] = True
+            all_data[category][week_name] = data
     
     # 输出原有 dashboard_detail.json
     output = {
         'stats': {
             'categories': sorted(categories),
-            'weeks': sorted(weeks),
+            'weeks': sorted(weeks, key=lambda w: w[4:]),
             'totalCategories': len(categories),
             'totalWeeks': len(weeks),
             'pagesWithConfig': len(page_config)
         },
         'config': page_config,
+        'configByYear': config_by_year,
+        'revenueByYear': revenue_by_year,
         'data': all_data
     }
     
@@ -1114,12 +1137,11 @@ def main():
         # Keep the growing dashboard payload compact without changing its data.
         json.dump(output, f, ensure_ascii=False, separators=(',', ':'))
 
-    operations = weekly_operations(orders_all, plan, weeks)
+    operations = weekly_operations(orders_all, plans[latest_year], weeks, plans)
     with (BASE_PATH / 'operations_data.json').open('w', encoding='utf-8') as f:
         json.dump(operations, f, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     
     # ===== 新增：按产品首字母 + 按周汇总收入 =====
-    week_mapping = build_week_mapping(weeks)
     prefix_weekly_revenue = calculate_category_weekly_revenue(orders_all, week_mapping)
 
     prefix_names = {
@@ -1130,9 +1152,7 @@ def main():
     }
 
     # 按周文件夹顺序生成周标签列表
-    week_folders_sorted = sorted(weeks, key=lambda w: w.split('_', 1)[1])
-    _pat = re.compile(r'w(\d+)')
-    week_labels = ['W' + str(int(_pat.match(w).group(1))) for w in week_folders_sorted]
+    week_labels = list(week_mapping)
 
     cat_data_categories = []
     for prefix in sorted(prefix_weekly_revenue.keys()):

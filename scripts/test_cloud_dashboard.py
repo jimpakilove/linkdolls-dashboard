@@ -1,13 +1,14 @@
 import hashlib
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
 from build_cloud_dashboard import (last_complete_week, package_site, PAGES, JSON_FILES, ASSETS,
-                                   validate_output, validate_sources, prevent_history_loss, select_inputs)
+                                   validate_output, validate_sources, prevent_history_loss, select_inputs, input_week)
+from report_dates import product_monday, PRODUCT_PREFIX
 from drive_snapshot import Drive, allowed, FOLDER
 
 
@@ -72,6 +73,64 @@ class CloudSafetyTests(unittest.TestCase):
         self.assertEqual(last_complete_week(date(2026, 11, 24)), date(2026, 11, 16))
         self.assertEqual(last_complete_week(date(2026, 11, 23)), date(2026, 11, 16))
         self.assertEqual(last_complete_week(date(2026, 11, 22)), date(2026, 11, 9))
+
+    def test_rollover_dates_and_legacy_names(self):
+        self.assertEqual(last_complete_week(date(2027, 1, 3)), date(2026, 12, 21))
+        self.assertEqual(last_complete_week(date(2027, 1, 4)), date(2026, 12, 28))
+        self.assertEqual(last_complete_week(date(2027, 1, 11)), date(2027, 1, 4))
+        self.assertEqual(last_complete_week(date(2028, 1, 3)), date(2027, 12, 27))
+        self.assertTrue(allowed('config/target-2027.csv'))
+        self.assertFalse(allowed('config/target-2027.csv.bak'))
+        self.assertFalse(allowed('config/target-2028.csv'))
+        for i in range(104):
+            monday = date(2026, 1, 5) + timedelta(weeks=i)
+            for fmt in ('%m%d', '%Y%m%d', '%Y-%m-%d'):
+                name = PRODUCT_PREFIX + monday.strftime(fmt) + '.csv'
+                self.assertEqual(input_week('landing-page-data/pageviews/' + name), monday)
+            folder = f'w{monday.isocalendar().week:02d}_{monday}'
+            rel = f'landing-page-data/all/{folder}/网页.csv'
+            self.assertTrue(allowed(rel))
+            self.assertEqual(input_week(rel), monday)
+        for name in ('w01_2027-01-01', 'w02_2027-01-04'):
+            with self.assertRaisesRegex(ValueError, '周目录'):
+                input_week('landing-page-data/all/' + name + '/网页.csv')
+        for suffix in ('0101', '0230', '20270103', '2028-01-03', '2027-99-99'):
+            with self.assertRaises(ValueError):
+                product_monday(PRODUCT_PREFIX + suffix + '.csv')
+        self.assertIsNone(product_monday('按登陆页面2027-01-04.csv'))
+
+    @patch('build_cloud_dashboard.last_complete_week', return_value=date(2027, 1, 4))
+    def test_2027_exports_and_order_cutoff(self, _):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = {'required_categories': ['all']}
+            monday = date(2027, 1, 4)
+            pageviews = root / 'landing-page-data/pageviews'
+            for folder in [root / 'config', root / 'orders', pageviews]:
+                folder.mkdir(parents=True)
+            (root / 'config/target-2026.csv').write_text('着陆页,负责人\n/collections/all,test\n')
+            order = '订单名称,天,产品标题,净销售额,订单标记\n#123,2027-01-05,test,10,/collections/all\n'
+            (root / 'orders/订单明细表2027-01-03.csv').write_text(order)
+            with self.assertRaisesRegex(ValueError, '2027-01-10'):
+                validate_sources(root, monday, policy)
+            (root / 'orders/订单明细表2027-01-10.csv').write_text(order)
+            (root / 'orders/订单明细表2026-12-27.csv').write_text(order)
+            csv = '# 20270104-20270110\n商品名称,查看过的商品数,加入购物车的商品数,结账的商品数\nTest,30,5,1\n'
+            current = pageviews / (PRODUCT_PREFIX + '2027-01-04.csv')
+            current.write_text(csv)
+            warnings = []
+            self.assertEqual(validate_sources(root, monday, policy, warnings), 'w01_2027-01-04')
+            self.assertFalse(any('pageviews/' + PRODUCT_PREFIX in msg for msg in warnings))
+            self.assertNotIn(current, select_inputs(root, date(2026, 12, 28), []))
+            self.assertIn(current, select_inputs(root, monday, []))
+            with self.assertRaisesRegex(ValueError, '已经结束'):
+                validate_sources(root, date(2027, 1, 11), policy)
+            current.write_text(csv.replace('20270104', '20260104'))
+            with self.assertRaisesRegex(ValueError, '导出日期'):
+                validate_sources(root, monday, policy)
+            (pageviews / (PRODUCT_PREFIX + '0104.csv')).write_text(csv)
+            with self.assertRaisesRegex(ValueError, '公共商品表重复'):
+                validate_sources(root, monday, policy)
 
     def test_only_source_csv_is_downloaded(self):
         for path in ['config/target-2026.csv', 'orders/订单明细表导出2026-11-22.csv',

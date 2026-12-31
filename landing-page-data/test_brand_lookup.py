@@ -52,6 +52,16 @@ class BrandLookupTests(unittest.TestCase):
             self.assertEqual(brands.brand_for_order('Q123-other', '2026-03-24'), '品牌待核')
             self.assertEqual(brands.brand_for_title('Q123-test'), 'Today')
 
+    def test_brand_views_across_years(self):
+        week = 'w01_2027-01-04'
+        self.file.write_text(HEADER + 'A499,30,1\n', encoding='utf-8-sig')
+        other = self.file.with_name('电子商务购买_商品名称2027-01-04.csv')
+        other.write_text(HEADER + 'A499,50,1\n', encoding='utf-8-sig')
+        views = brands.weekly_brand_views([week, WEEK])
+        self.assertEqual(list(views), [WEEK, week])
+        self.assertEqual(views[week]['Erovenus'], 50)
+        self.assertEqual(views[WEEK]['Erovenus'], 30)
+
     def test_all_rows_multiple_titles_and_fees(self):
         rows = ''.join(f'A499 item {i},2,99\n' for i in range(300))
         rows += '"A664 item, variant",7,98\nUnknown,4,89\nShipping Protection,8,90\n'

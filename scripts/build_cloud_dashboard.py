@@ -15,12 +15,16 @@ import tempfile
 from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / 'landing-page-data'))
+from report_dates import SUPPORTED_YEARS, product_files, product_monday
+
 PAGES = ('dashboard.html', 'dashboard_collection.html', 'dashboard_click_rate.html', 'dashboard_top50.html',
          'dashboard_operations.html')
 JSON_FILES = ('dashboard_detail.json', 'top50_data.json', 'category_data.json', 'category_revenue.json',
               'operations_data.json')
 ASSETS = ('cloud-update.js', 'operations.js', 'operations.css')
-CODE = ('aggregate_detail.py', 'update_pdp.py', 'test_product_names.py', 'test_traffic_data.py',
+CODE = ('report_dates.py', 'test_year_detail.py', 'test_pdp_year.py',
+        'test_collection_year.cjs', 'test_pdp_year.cjs', 'aggregate_detail.py', 'update_pdp.py', 'test_product_names.py', 'test_traffic_data.py',
         'operations_traffic.py', 'brand_lookup.py', 'brand_map.json', 'test_operations_traffic.py',
         'test_brand_lookup.py', 'test_operations.cjs',
         'test_category_revenue.py', 'test_revenue_aggregation.py', 'test_traffic_render.cjs')
@@ -33,7 +37,11 @@ def last_complete_week(today=None):
 
 def csv_table(path):
     lines = path.read_text(encoding='utf-8-sig').splitlines()
-    lines = [line for line in lines if line.strip() and not line.startswith('#')]
+    # Only the pre-header GA4 metadata is a comment. Shopify order numbers
+    # such as #123 in the first column must survive this check.
+    lines = [line for line in lines if line.strip()]
+    start = next((i for i, line in enumerate(lines) if not line.startswith('#')), len(lines))
+    lines = lines[start:]
     if not lines:
         raise ValueError('空表')
     reader = csv.DictReader(lines)
@@ -45,14 +53,20 @@ def input_week(relative):
     parts = Path(relative).parts
     if len(parts) == 4 and parts[0] == 'landing-page-data':
         match = re.fullmatch(r'w\d{2}_(\d{4}-\d{2}-\d{2})(?: \(\d+\))?', parts[2])
-        return date.fromisoformat(match[1]) if match else None
+        if not match:
+            return None
+        monday = date.fromisoformat(match[1])
+        if monday.year >= 2027 and (monday.weekday() or monday.isocalendar().week != int(parts[2][1:3])):
+            raise ValueError(f'周目录的周号或周一日期错误：{parts[1]}/{parts[2]}')
+        return monday
     if len(parts) == 3 and parts[0] == 'landing-page-data' and parts[1] in ('pageviews', 'clicks'):
+        if parts[1] == 'pageviews':
+            product = product_monday(parts[2])
+            if product is not None:
+                return product
         match = re.search(r'(20\d{2}-\d{2}-\d{2})', parts[2])
         if match:
             return date.fromisoformat(match[1])
-        match = re.fullmatch(r'电子商务购买_商品名称(\d{2})(\d{2})\.csv', parts[2])
-        if match:
-            return date(2026, int(match[1]), int(match[2]))
     return None
 
 
@@ -80,8 +94,8 @@ def validate_sources(source, monday, policy, warnings=None):
     week = f'w{monday.isocalendar().week:02d}_{monday}'
     if monday.weekday() != 0 or monday > last_complete_week():
         errors.append('观察周必须是已经结束的自然周，日期为周一')
-    if monday.year != 2026:
-        errors.append('现有目标表及 PDP 导入器只支持 2026 年；跨年需先迁移，禁止错标年份')
+    if monday.year not in SUPPORTED_YEARS:
+        errors.append(f'观察周起始年份不在支持范围内：{SUPPORTED_YEARS}')
     def missing(relative):
         warnings.append(f'缺少文件：{relative}')
 
@@ -106,11 +120,15 @@ def validate_sources(source, monday, policy, warnings=None):
             errors.append(f'{relative} 编码或表格格式异常')
             return []
     config = require('config/target-2026.csv', [('着陆页',), ('负责人',)], essential=True)
+    if (source / 'config/target-2027.csv').exists():
+        require('config/target-2027.csv', [('着陆页',), ('负责人',)], essential=True)
     configured = {row.get('着陆页', '').rstrip('/').split('/')[-1] for row in config}
     base = 'landing-page-data/'
     require(base + f'pageviews/页面浏览数{monday}.csv',
             [('网页路径和屏幕类',), ('浏览次数',), ('活跃用户',)], True)
-    require(base + f'pageviews/电子商务购买_商品名称{monday:%m%d}.csv',
+    product = product_files(source / base / 'pageviews').get(monday)
+    require(product.relative_to(source).as_posix() if product else
+            base + f'pageviews/电子商务购买_商品名称{monday:%m%d}.csv',
             [('商品名称',), ('查看过的商品数',), ('加入购物车的商品数',), ('结账的商品数',)], True)
     landing = sorted((source / base / 'pageviews').glob(f'按登陆*{monday}.csv'))
     if not landing:
@@ -146,7 +164,11 @@ def validate_sources(source, monday, policy, warnings=None):
     if not orders:
         errors.append('orders/ 缺少订单明细表*.csv')
     else:
-        newest = max(orders, key=lambda p: p.stat().st_mtime)
+        # Re-uploading an old snapshot must not displace the latest reporting period.
+        def cutoff(path):
+            dates = re.findall(r'20\d{2}-\d{2}-\d{2}', path.name)
+            return (dates[-1] if dates else '', path.stat().st_mtime)
+        newest = max(orders, key=cutoff)
         rows = require(str(newest.relative_to(source)), [
             ('订单名称', 'Order name'), ('小时', '天', 'Day'), ('产品标题', 'Product title'),
             ('净销售额', 'Net sales'), ('订单标记', 'Order tag')])
@@ -215,7 +237,9 @@ def package_site(work, destination, metadata):
     public = destination / 'landing-page-data'
     public.mkdir(parents=True)
     for name in (*PAGES, *JSON_FILES, *ASSETS):
-        shutil.copyfile(work / 'landing-page-data' / name, public / name)
+        # Keep the legacy Top 50 URL in sync with the regenerated PDP view.
+        source_name = 'dashboard.html' if name == 'dashboard_top50.html' else name
+        shutil.copyfile(work / 'landing-page-data' / source_name, public / name)
     (destination / '.nojekyll').touch()
     (destination / 'index.html').write_text(
         '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" '
@@ -273,10 +297,12 @@ def build(source, destination, monday, policy):
             if re.fullmatch(r'[a-z0-9][a-z0-9.-]*', slug) and slug not in ('.', '..'):
                 (base / slug).mkdir(exist_ok=True)
         for name in (*CODE, *PAGES, *ASSETS):
+            if name == 'dashboard_top50.html':
+                continue  # package_site publishes the regenerated PDP template at both URLs.
             shutil.copyfile(REPO / 'landing-page-data' / name, base / name)
         for args in [
             ['-B', '-m', 'unittest', 'test_product_names.py', 'test_traffic_data.py',
-             'test_operations_traffic.py', 'test_brand_lookup.py'],
+             'test_operations_traffic.py', 'test_brand_lookup.py', 'test_year_detail.py', 'test_pdp_year.py'],
             ['-B', 'test_category_revenue.py'], ['-B', 'test_revenue_aggregation.py'],
             ['-B', 'update_pdp.py'], ['-B', 'aggregate_detail.py'],
         ]:
@@ -297,6 +323,8 @@ def build(source, destination, monday, policy):
             json.loads((base / name).read_text(), parse_constant=invalid_number)
         run_checked(['node', 'test_traffic_render.cjs'], base)
         run_checked(['node', 'test_operations.cjs', target], base)
+        run_checked(['node', 'test_collection_year.cjs'], base)
+        run_checked(['node', 'test_pdp_year.cjs'], base)
         pdp = json.loads((base / 'top50_data.json').read_text())
         if not pdp['weekStarts'] or not pdp['products']:
             raise ValueError('PDP 生成结果没有任何可用周或产品')
@@ -309,7 +337,7 @@ def build(source, destination, monday, policy):
                         built_at=datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds'),
                         source_sha256=digest.hexdigest(), source_files=len(files),
                         commit=os.environ.get('GITHUB_SHA', ''),
-                        coverage={category: sorted(weeks) for category, weeks in data['data'].items()},
+                        coverage={category: sorted(weeks, key=lambda w: w[4:]) for category, weeks in data['data'].items()},
                         placeholder_weeks={category: [week for week, record in records.items() if record.get('cloudPlaceholder')]
                                            for category, records in data['data'].items()},
                         required_categories=len(policy['required_categories']),

@@ -1,0 +1,30 @@
+// Exercise the actual dashboard helpers with synthetic weeks, offline.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const script = (file, start, end) => {
+  const html = fs.readFileSync(path.join(__dirname, file), 'utf8');
+  const from = html.indexOf(start), to = html.indexOf(end, from);
+  assert.ok(from >= 0 && to > from);
+  return html.slice(from, to);
+};
+const ctx = vm.createContext({});
+vm.runInContext(script('dashboard.html', 'function pdpSunday(', 'function activateDashboardPage('), ctx);
+vm.runInContext(script('dashboard_click_rate.html', 'const weekLabel = ', 'function productMap('), ctx);
+ctx.weeks = ['2026-W52', '2026-W53', '2027-W01', '2027-W02', '2027-W03'];
+ctx.weekStarts = ['2026-12-21', '2026-12-28', '2027-01-04', '2027-01-11', '2027-01-18'];
+ctx.folders = ctx.weekStarts.map((date, i) => 'w' + ctx.weeks[i].slice(-2) + '_' + date);
+const run = expr => vm.runInContext(expr, ctx);
+const periods = run('pdpPeriods({weekStarts, weeks})');
+assert.equal(periods.length, 2);
+assert.ok(periods[0].isFull && !periods[1].isFull);
+assert.equal(periods[0].label, '2026-W52–2027-W02 · 2026-12-21 至 2027-01-17');
+assert.equal(run('periodLabel(buildPeriods([...folders].reverse())[0].weeks)'), periods[0].label);
+assert.equal(run("pdpSunday('2027-12-27')"), '2028-01-02');
+ctx.weekStarts.splice(2, 1);
+ctx.weeks.splice(2, 1);
+ctx.folders.splice(2, 1);
+assert.equal(run('buildPeriods(folders).length'), 0);
+assert.equal(run('pdpPeriods({weekStarts, weeks})[0].weekCount'), 3);
+console.log('PASS: PDP, category and click-rate periods across years and missing exports');

@@ -122,7 +122,7 @@ def weekly_traffic(weeks, config):
     """Return site traffic, configured landing pages, and disjoint remaining types."""
     paths = {path: slug for slug in config for path in source.page_paths(slug)}
     output = {}
-    for week in sorted(set(weeks)):
+    for week in sorted(set(weeks), key=lambda w: w[4:]):
         try:
             totals = _read_week(week, paths)
         except (OSError, csv.Error, ValueError):

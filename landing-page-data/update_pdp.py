@@ -5,38 +5,35 @@ PDP 看板数据更新脚本
 
 自动完成:
 1. 从 pageviews/电子商务购买_商品名称*.csv 读取产品浏览/加购/结账数据
-2. 从 orders/ 目录下最新订单表匹配收入数据（W10-W16 范围）
+2. 从 orders/ 目录下各期去重订单快照匹配收入数据（仅匹配已有商品表的自然周）
 3. 生成 top50_data.json + category_data.json
 4. 重建 dashboard.html（合并详情页看板 + 类别对比 + 分类页看板）
 """
 
 import csv, json, re, glob, os, sys
 from collections import defaultdict
+from datetime import date, timedelta
+from bisect import bisect_left
+
+from pathlib import Path
+from report_dates import product_files, PRODUCT_PREFIX
+from aggregate_detail import load_orders_all, deduplicate_order_rows
 from difflib import SequenceMatcher  # noqa: F401 – kept for compatibility
 
-# ── 字段映射（兼容中英文表头 + BOM） ──
-_ORDER_FIELD_MAP = {
-    '产品标题': 'Product title',
-    '订单名称': 'Order name',
-    '天': '小时',
-    '净销售额': 'Net sales',
-}
-_field_cache = {}
-
 def get_field(row, key):
-    """从 DictReader row 中读取字段，兼容中英文表头。"""
-    rid = id(row)
-    if rid not in _field_cache:
-        _field_cache[rid] = {k.strip().strip('\ufeff').lower(): k for k in row.keys()}
-    norm = _field_cache[rid]
-    # 尝试直接匹配（中文键或英文键）
-    for k in (key, _ORDER_FIELD_MAP.get(key, key)):
-        if k in row:
-            return row[k]
-        kl = k.strip().strip('\ufeff').lower()
-        if kl in norm:
-            return row[norm[kl]]
-    return row.get(key)
+    """兼容中英文 Shopify 表头。不同订单快照的列名可能不同。"""
+    for name in {
+        '产品标题': ('产品标题', 'Product title'),
+        '订单名称': ('订单名称', 'Order name'),
+        '天': ('天', '小时', 'Day'),
+        '净销售额': ('净销售额', 'Net sales'),
+    }.get(key, (key,)):
+        if name in row:
+            return row[name]
+        for field in row:
+            if field and field.strip().lstrip('\ufeff').lower() == name.lower():
+                return row[field]
+    return ''
 
 # ── 配置 ──
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -46,39 +43,16 @@ ORDERS_DIR = os.path.join(BASE, '..', 'orders')
 # 周定义 - 自动从 CSV 文件检测
 def detect_weeks():
     """扫描 pageviews/电子商务购买_商品名称*.csv 自动检测可用周"""
-    from datetime import datetime, timedelta
-    files = glob.glob(os.path.join(PAGEVIEWS_DIR, '电子商务购买_商品名称*.csv'))
+    exports = product_files(Path(PAGEVIEWS_DIR))
+    multiple_years = len({dt.isocalendar().year for dt in exports}) > 1
     weeks = []
-    for f in files:
-        # 提取文件名中的日期后缀，如 0302、0413
-        m = re.search(r'商品名称(\d{4})\.csv$', f)
-        if not m:
-            continue
-        suffix = m.group(1)  # e.g. "0302"
-        month = int(suffix[:2])
-        day = int(suffix[2:])
-        # 推算完整日期（假设是 2026 年）
-        date_str = f'2026-{month:02d}-{day:02d}'
-        weeks.append((suffix, date_str))
-
-    weeks.sort(key=lambda x: x[1])  # 按日期排序
-
-    # 计算周编号：第一个 CSV 的日期对应的 ISO 周号
-    result = []
-    for suffix, date_str in weeks:
-        dt = datetime.strptime(date_str, '%Y-%m-%d')
-        week_num = dt.isocalendar()[1]
-        week_name = f'W{week_num}'
-        result.append((week_name, suffix, date_str))
-
-    # 最后一周的结束日期 = 最后一周起始 + 7 天
-    if result:
-        last_dt = datetime.strptime(result[-1][2], '%Y-%m-%d')
-        week_end = (last_dt + timedelta(days=7)).strftime('%Y-%m-%d')
-    else:
-        week_end = '2099-12-31'
-
-    return result, week_end
+    for monday, path in sorted(exports.items()):
+        suffix = path.stem[len(PRODUCT_PREFIX):]
+        year, week, _ = monday.isocalendar()
+        label = f'{year}-W{week:02d}' if multiple_years else f'W{week}'
+        weeks.append((label, suffix, monday.isoformat()))
+    week_end = (max(exports) + timedelta(days=7)).isoformat() if exports else '2099-12-31'
+    return weeks, week_end
 
 WEEKS, WEEK_END = detect_weeks()
 WEEK_NAMES = [w[0] for w in WEEKS]
@@ -100,7 +74,15 @@ def find_orders_file():
     if not candidates:
         print("⚠ 未找到订单文件，收入数据将为空")
         return None
-    return max(candidates, key=os.path.getmtime)
+    def cutoff(path):
+        days = re.findall(r'20\d{2}-\d{2}-\d{2}', os.path.basename(path))
+        return (days[-1] if days else '', os.path.getmtime(path))
+    return max(candidates, key=cutoff)
+
+
+def read_order_snapshot(path):
+    with open(path, 'r', encoding='utf-8-sig') as f:
+        return deduplicate_order_rows(list(csv.DictReader(f)))
 
 
 def read_ecom_csv(path):
@@ -128,15 +110,20 @@ def normalize_date(d):
     return d
 
 
-def date_to_week(d):
-    """日期字符串 -> 周索引，不在范围内返回 -1"""
-    d = normalize_date(d)
-    if d < WEEK_STARTS[0] or d >= WEEK_END:
+def date_to_week(d, starts=None, end=None):
+    """仅分配到对应自然周。缺表的周不能把订单算入前一周。"""
+    starts = WEEK_STARTS if starts is None else starts
+    end = WEEK_END if end is None else end
+    value = normalize_date(d)
+    if not value or value >= end:
         return -1
-    for i in range(len(WEEK_STARTS) - 1, -1, -1):
-        if d >= WEEK_STARTS[i]:
-            return i
-    return -1
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return -1
+    monday = (day - timedelta(days=day.weekday())).isoformat()
+    i = bisect_left(starts, monday)
+    return i if i < len(starts) and starts[i] == monday else -1
 
 
 def get_code_and_cat(name):
@@ -486,13 +473,13 @@ def step2_classify_and_rank(products):
     return all_sorted, cat_products, needed, active_categories, prefixBench
 
 
-def step3_match_orders(products, needed):
-    """步骤3: 匹配订单收入（按产品代码聚合）"""
-    orders_file = find_orders_file()
-    if not orders_file:
-        return
-
-    print(f"💰 匹配订单收入: {os.path.basename(orders_file)}")
+def step3_match_orders(products, needed, rows=None):
+    """步骤3: 匹配已合并的订单快照，兼容旧的单文件入口。"""
+    if rows is None:
+        path = find_orders_file()
+        if not path:
+            return
+        rows = read_order_snapshot(path)
     n_weeks = len(WEEKS)
 
     def extract_code(title):
@@ -502,14 +489,10 @@ def step3_match_orders(products, needed):
     def match_code(order_title):
         return extract_code(order_title)
 
-    with open(orders_file, 'r', encoding='utf-8-sig') as f:
-        raw_rows = list(csv.DictReader(f))
-
-    seen = set()
     code_weekly_rev = defaultdict(lambda: [0.0] * n_weeks)
     code_week_orders = defaultdict(lambda: defaultdict(lambda: defaultdict(float)))
 
-    for r in raw_rows:
+    for r in rows:
         title = get_field(r, '产品标题')
         title = title.strip() if title else ''
         if not title or any(kw in title.lower() for kw in SKIP_ORDER_KW):
@@ -518,10 +501,6 @@ def step3_match_orders(products, needed):
         day_val = day_val.strip() if day_val else ''
         if not day_val:
             continue
-        key = (get_field(r, '订单名称'), get_field(r, '产品标题'), day_val, get_field(r, '净销售额'))
-        if key in seen:
-            continue
-        seen.add(key)
         wi = date_to_week(day_val)
         if wi < 0:
             continue
@@ -554,7 +533,7 @@ def step3_match_orders(products, needed):
 
 
 def step3b_category_revenue(orders_file, week_starts=None, week_end=None,
-                             n_weeks=None, skip_kw=None, cat_names=None):
+                             n_weeks=None, skip_kw=None, cat_names=None, rows=None):
     """步骤3b: 直接按产品首字母从订单 CSV 汇总分类收入（不依赖产品匹配）。
 
     参数默认从模块全局变量读取，可通过关键字参数覆盖（便于测试）。
@@ -573,14 +552,6 @@ def step3b_category_revenue(orders_file, week_starts=None, week_end=None,
     _skip_kw     = skip_kw     if skip_kw     is not None else SKIP_ORDER_KW
     _cat_names   = cat_names   if cat_names   is not None else CAT_NAMES
 
-    def _date_to_week(d):
-        if d < _week_starts[0] or d >= _week_end:
-            return -1
-        for i in range(len(_week_starts) - 1, -1, -1):
-            if d >= _week_starts[i]:
-                return i
-        return -1
-
     result = {}
     for cat in list(_cat_names.keys()):
         result[cat] = {
@@ -590,41 +561,36 @@ def step3b_category_revenue(orders_file, week_starts=None, week_end=None,
             'totalOrders':   0,
         }
 
-    seen = set()
-    with open(orders_file, 'r', encoding='utf-8-sig') as f:
-        for r in csv.DictReader(f):
-            title = get_field(r, '产品标题')
-            title = title.strip() if title else ''
-            if not title:
-                continue
-            if any(kw in title.lower() for kw in _skip_kw):
-                continue
+    if rows is None:
+        rows = read_order_snapshot(orders_file)
+    for r in rows:
+        title = get_field(r, '产品标题')
+        title = title.strip() if title else ''
+        if not title:
+            continue
+        if any(kw in title.lower() for kw in _skip_kw):
+            continue
 
-            # 去重：同一订单+产品+日期+金额只算一次
-            day = get_field(r, '天')
-            day = day.strip() if day else ''
-            net_str = get_field(r, '净销售额')
-            net_str = net_str.strip().replace(',', '') if net_str else '0'
-            key = (get_field(r, '订单名称'), title, day, net_str)
-            if key in seen:
-                continue
-            seen.add(key)
+        day = get_field(r, '天')
+        day = day.strip() if day else ''
+        net_str = get_field(r, '净销售额')
+        net_str = net_str.strip().replace(',', '') if net_str else '0'
 
-            wi = _date_to_week(day)
-            if wi < 0:
-                continue
+        wi = date_to_week(day, _week_starts, _week_end)
+        if wi < 0:
+            continue
 
-            try:
-                net = float(net_str)
-            except ValueError:
-                continue
+        try:
+            net = float(net_str)
+        except ValueError:
+            continue
 
-            # 按首字母归分类
-            first = title[0].lower()
-            cat = first if first in _cat_names else 'other'
+        # 按首字母归分类
+        first = title[0].lower()
+        cat = first if first in _cat_names else 'other'
 
-            result[cat]['weeklyRevenue'][wi] += net
-            result[cat]['weeklyOrders'][wi]  += 1
+        result[cat]['weeklyRevenue'][wi] += net
+        result[cat]['weeklyOrders'][wi]  += 1
 
     # 汇总合计
     for cat in result:
@@ -671,25 +637,12 @@ def step4_save_json(products, all_sorted, cat_products, needed, active_categorie
         categories_info[cat] = {'name': CAT_NAMES.get(cat, 'Other'), 'total': cnt, 'top50': min(cnt, 50)}
 
     all_wv = [sum(p['weeklyViews'][i] for p in products.values()) for i in range(n_weeks)]
-    # All-products revenue from orders (sum from matched products is approximation)
-    all_wr = [0.0] * n_weeks
-    orders_file = find_orders_file()
-    if orders_file:
-        seen = set()
-        with open(orders_file, 'r', encoding='utf-8-sig') as f:
-            for r in csv.DictReader(f):
-                title = get_field(r, '产品标题')
-                title = title.strip() if title else ''
-                if not title or any(kw in title.lower() for kw in SKIP_ORDER_KW): continue
-                key = (get_field(r, '订单名称'), get_field(r, '产品标题'), get_field(r, '天'), get_field(r, '净销售额'))
-                if key in seen: continue
-                seen.add(key)
-                day_val = get_field(r, '天') or ''; day_val = day_val.strip()
-                if not day_val: continue
-                wi = date_to_week(day_val)
-                if wi < 0: continue
-                all_wr[wi] += float(get_field(r, '净销售额').replace(',', ''))
-    all_wr = [round(x, 2) for x in all_wr]
+    # 使用与类别报表相同的全期去重订单，避免单独重读最新文件而遗失去年。
+    if cat_revenue is None:
+        path = find_orders_file()
+        cat_revenue = step3b_category_revenue(path) if path else {}
+    all_wr = [round(sum(c['weeklyRevenue'][i] for c in cat_revenue.values()), 2)
+              for i in range(n_weeks)]
 
     top50_output = {
         'weeks': WEEK_NAMES,
@@ -982,9 +935,9 @@ def main():
     products = step1_read_ecommerce()
     step1b_extract_traffic_sources(products)
     all_sorted, cat_products, needed, active_cats, prefixBench = step2_classify_and_rank(products)
-    step3_match_orders(products, needed)
-    orders_file = find_orders_file()
-    cat_revenue = step3b_category_revenue(orders_file) if orders_file else None
+    rows = load_orders_all()
+    step3_match_orders(products, needed, rows=rows)
+    cat_revenue = step3b_category_revenue(None, rows=rows)
     if cat_revenue:
         print(f"📊 分类收入汇总完成（按首字母直接统计）")
     top50_output, cat_data = step4_save_json(

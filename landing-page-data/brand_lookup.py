@@ -151,15 +151,19 @@ def _views(path, monday, split):
 
 
 def _weekly_views(weeks, split):
+    from report_dates import product_files
+    files = product_files(PAGEVIEWS)
     _index()  # Missing build inputs must not be mistaken for missing GA4 weeks.
-    for week in sorted(set(weeks)):
+    for week in sorted(set(weeks), key=lambda w: w[4:]):
         if not re.fullmatch(r'w\d{2}_\d{4}-\d{2}-\d{2}', week):
             continue
         try:
             monday = date.fromisoformat(week[4:])
             if monday.weekday() or monday.isocalendar()[1] != int(week[1:3]):
                 continue
-            path = PAGEVIEWS / f'电子商务购买_商品名称{monday:%m%d}.csv'
+            path = files.get(monday)
+            if path is None:
+                continue
             views = _views(path, monday, split)
         except (FileNotFoundError, ValueError, csv.Error):
             continue
