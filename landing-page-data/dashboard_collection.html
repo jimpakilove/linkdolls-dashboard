@@ -312,6 +312,7 @@ body {
   transition: width 0.3s;
 }
 
+.weekly-trend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.weekly-trend-panel{min-width:0;height:300px;padding:16px;border:1px solid var(--gray-200);border-radius:10px;background:#fff}.weekly-trend-panel h3{font-size:14px;margin-bottom:10px;color:var(--gray-700)}.weekly-trend-panel canvas{width:100%!important;height:235px!important}@media(max-width:900px){.weekly-trend-grid{grid-template-columns:1fr}.weekly-trend-panel{height:280px}}
 /* 图表容器 */
 .chart-container {
   height: 120px;
@@ -1122,10 +1123,60 @@ function renderAll() {
   }
 }
 
+/* 分类页自然周趋势：缺失数据保留断点，不按0处理 */
+function weeklyTrendOrderCount(row, week) {
+  if (Number.isFinite(row?.weeklyOrders)) return row.weeklyOrders;
+  const quarters = Object.values(row?.revenue || {});
+  if (!quarters.length || !quarters.some(q => q?.weeklyOrders && Object.prototype.hasOwnProperty.call(q.weeklyOrders, week))) return null;
+  return quarters.reduce((sum, q) => sum + (Number.isFinite(q?.weeklyOrders?.[week]) ? q.weeklyOrders[week] : 0), 0);
+}
+function renderWeeklyTrendCard() {
+  return '<div class="card"><div class="card-header"><div class="card-title funnel">分类页每周流量与转化趋势</div><span class="card-badge">自然周 · 当前分类页</span></div><div class="card-body">' +
+    '<div class="alert alert-info" style="margin-top:0;margin-bottom:16px">流量与活跃用户来自GA4；加购率=加购数÷查看产品数；页面转化率=Shopify订单数÷GA4页面浏览量；跳出率来自GA4分类页数据。缺失数据显示断点，不按0计。</div>' +
+    '<div class="weekly-trend-grid"><div class="weekly-trend-panel"><h3>每周页面浏览量与活跃用户</h3><canvas id="weeklyTrafficTrend"></canvas></div>' +
+    '<div class="weekly-trend-panel"><h3>每周页面加购率</h3><canvas id="weeklyAddToCartTrend"></canvas></div>' +
+    '<div class="weekly-trend-panel"><h3>每周页面转化率</h3><canvas id="weeklyConversionTrend"></canvas></div>' +
+    '<div class="weekly-trend-panel"><h3>每周页面跳出率</h3><canvas id="weeklyBounceTrend"></canvas></div></div></div></div>';
+}
+function renderWeeklyTrendCharts() {
+  const catData = RAW.data[currentCat] || {};
+  const weeks = calendarWeeks(orderedWeeks(catData));
+  const labels = weeks.map(w => (w.split('_')[1] || w).slice(5));
+  const rows = weeks.map(w => catData[w] && catData[w].hasData ? catData[w] : null);
+  const pageviews = rows.map(r => r?.ga4?.available !== false && Number.isFinite(r?.ga4?.pageviews) ? r.ga4.pageviews : null);
+  const activeUsers = rows.map(r => r?.ga4?.available !== false && Number.isFinite(r?.ga4?.activeUsers) ? r.ga4.activeUsers : null);
+  const addToCartRate = rows.map(r => {
+    const conv = r?.conversion;
+    if (r?.conversionStatus?.available === false || !conv) return null;
+    const devices = Object.values(conv);
+    if (!devices.length || devices.some(x => !Number.isFinite(x?.viewProduct) || !Number.isFinite(x?.addToCart))) return null;
+    const views = devices.reduce((n,x) => n + x.viewProduct, 0);
+    const carts = devices.reduce((n,x) => n + x.addToCart, 0);
+    return views > 0 ? carts / views * 100 : null;
+  });
+  const conversionRate = rows.map((r,i) => {
+    if (!r || r.ga4?.available === false || !Number.isFinite(r.ga4?.pageviews) || r.ga4.pageviews <= 0) return null;
+    const orders = weeklyTrendOrderCount(r, weeks[i]);
+    return Number.isFinite(orders) ? orders / r.ga4.pageviews * 100 : null;
+  });
+  const bounceRate = rows.map(r => r?.landingPage?.available !== false && Number.isFinite(r?.landingPage?.bounceRate) ? r.landingPage.bounceRate * 100 : null);
+  const options = {responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{position:'bottom'}},scales:{x:{ticks:{maxTicksLimit:12,maxRotation:0}},y:{beginAtZero:true}}};
+  const makeLine = (id,datasets,percent) => {
+    const el = document.getElementById(id);
+    if (!el || typeof Chart === 'undefined') return;
+    charts[id] = new Chart(el,{type:'line',data:{labels,datasets:datasets.map(ds=>({...ds,tension:.25,spanGaps:false,pointRadius:2,pointHoverRadius:5,borderWidth:2}))},options:{...options,scales:{...options.scales,y:{beginAtZero:true,ticks:percent?{callback:v=>v+'%'}:{}}}}});
+  };
+  makeLine('weeklyTrafficTrend',[{label:'页面浏览量',data:pageviews},{label:'活跃用户',data:activeUsers}],false);
+  makeLine('weeklyAddToCartTrend',[{label:'加购率',data:addToCartRate}],true);
+  makeLine('weeklyConversionTrend',[{label:'页面转化率',data:conversionRate}],true);
+  makeLine('weeklyBounceTrend',[{label:'跳出率',data:bounceRate}],true);
+}
+
 /* 完整看板 */
 function renderDashboard(d) {
   document.getElementById('mainContent').innerHTML = `
     ${d.missingSources?.length ? `<div class="card" role="status" style="padding:16px;background:#fff8e8;color:#713f12"><b>${escapeText(d.week)} · 当前页面数据未齐</b><div>已展示可用数据；缺失指标显示 —，不计为 0。缺少：</div><ul>${d.missingSources.map(name => `<li>${escapeText(name)}</li>`).join('')}</ul></div>` : ''}
+    ${renderWeeklyTrendCard()}
     ${renderGSCCard(d)}
     ${renderSEOCard(d)}
     ${renderClickCard(d)}
@@ -1134,6 +1185,7 @@ function renderDashboard(d) {
   `;
   
   renderCharts(d);
+  renderWeeklyTrendCharts();
   renderTables(d);
 }
 
