@@ -762,16 +762,21 @@ def write_reports(result):
     lines += ["## 负责人整改任务", ""]
     for owner in result["ownerReports"]:
         lines += [f'### {owner["owner"]}', ""]
-        if not owner["tasks"]:
-            lines += ["当前没有未达标页面任务。", ""]
+        if not owner["tasks"] and not owner.get("productTasks"):
+            lines += ["当前没有未达标页面或产品整改任务。", ""]
             continue
         for task in owner["tasks"]:
             lines.append(
-                f'- **{task["priority"]} · {task["slug"]} · {task["status"]}**：'
+                f'- **{task["priority"]} · 页面 {task["slug"]} · {task["status"]}**：'
                 + "；".join(task["alerts"])
             )
             for action in task["actions"]:
                 lines.append(f"  - {action}")
+        for task in owner.get("productTasks", []):
+            lines.append(
+                f'- **{task["priority"]} · 产品 {task["category"]} · {task["sku"]}**：'
+                + "；".join(task["reasons"])
+            )
         lines.append("")
     lines += [
         "## 指标口径", "",
@@ -785,15 +790,20 @@ def write_reports(result):
     with tasks_path.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow([
-            "priority", "owner", "category", "monthly_status", "alerts",
-            "recommended_actions", "add_to_cart_rate", "conversion_rate",
+            "record_type", "priority", "owner", "category", "sku_or_status",
+            "alerts_or_reasons", "recommended_actions", "add_to_cart_rate", "conversion_rate",
         ])
         for owner in result["ownerReports"]:
             for task in owner["tasks"]:
                 writer.writerow([
-                    task["priority"], owner["owner"], task["slug"], task["status"],
-                    "；".join(task["alerts"]), "；".join(task["actions"]),
+                    "category_page", task["priority"], owner["owner"], task["slug"],
+                    task["status"], "；".join(task["alerts"]), "；".join(task["actions"]),
                     task["addToCartRate"], task["conversionRate"],
+                ])
+            for task in owner.get("productTasks", []):
+                writer.writerow([
+                    "product", task["priority"], owner["owner"], task["category"],
+                    task["sku"], "；".join(task["reasons"]), task["product"], "", "",
                 ])
 
     with products_path.open("w", encoding="utf-8-sig", newline="") as handle:
