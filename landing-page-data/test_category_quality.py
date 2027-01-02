@@ -61,6 +61,24 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertAlmostEqual(good["monthly"]["conversionRate"], 3 / 120 * 100)
         self.assertEqual(good["monthly"]["trend"]["addToCartRate"], "持平")
         self.assertEqual(good["monthlyStatus"], "达标")
+        self.assertEqual(len(good["recommendations"][0]["weeklyMetrics"]), 4)
+        self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["views"], 40)
+        self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["cartAdds"], 4)
+        self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["bounceRate"], 20)
+
+    def test_weekly_product_metrics_include_traffic_carts_and_bounce(self):
+        detail, pdp, targets = self.fixture()
+        result = build_quality_data(detail, pdp, targets)
+        good = next(x for x in result["categories"] if x["slug"] == "test")
+        product = good["recommendations"][0]
+        self.assertEqual(
+            [x["week"] for x in product["weeklyMetrics"]],
+            ["2026-03-02", "2026-03-09", "2026-03-16", "2026-03-23"],
+        )
+        self.assertTrue(all(x["available"] for x in product["weeklyMetrics"]))
+        self.assertEqual([x["views"] for x in product["weeklyMetrics"]], [40, 40, 40, 40])
+        self.assertEqual([x["cartAdds"] for x in product["weeklyMetrics"]], [4, 4, 4, 4])
+        self.assertEqual([x["bounceRate"] for x in product["weeklyMetrics"]], [20, 20, 20, 20])
 
     def test_missing_data_is_not_treated_as_zero(self):
         detail, pdp, targets = self.fixture()
