@@ -148,6 +148,9 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertGreater(
             good["weeklyCohortComparison"][0]["needsOptimization"]["views"], 0
         )
+        owner = next(x for x in result["ownerReports"] if x["owner"] == "owner-a")
+        self.assertEqual(len(owner["productTasks"]), 2)
+        self.assertTrue(all(x["category"] == "test" for x in owner["productTasks"]))
 
     def test_zero_orders_reduce_score_but_do_not_hide_otherwise_relevant_products(self):
         detail, pdp, targets = self.fixture()
