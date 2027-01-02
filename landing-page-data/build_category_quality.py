@@ -11,7 +11,7 @@ RULES = {
     "min_avg_weekly_active_users": 20,
     "min_views": 30,
     "min_cart_intensity": 2.0,
-    "min_orders": 1,
+    "min_orders_for_sales_badge": 1,
     "max_bounce_rate": 40.0,
     "min_category_clicks": 3,
     "top_n": 10,
@@ -259,32 +259,31 @@ def category_products(slug, products, week_index, window_dates):
             active_rank * 0.25 + cart_rank * 0.30
             + purchase_rank * 0.25 + bounce_rank * 0.15 + click_rank * 0.05, 1
         )
+        # Traffic, cart, purchase and bounce are ranking dimensions. Do not hard-exclude
+        # a product solely for low conversion or zero orders; otherwise many categories
+        # cannot produce a useful shortlist. Require complete data and category relevance.
         item["qualified"] = (
             item["windowCoverage"] == len(window_dates)
-            and item["activeUsersAvg"] is not None
-            and item["activeUsersAvg"] >= RULES["min_avg_weekly_active_users"]
             and item["views"] >= RULES["min_views"]
-            and item["cartIntensity"] is not None
-            and item["cartIntensity"] >= RULES["min_cart_intensity"]
-            and item["orders"] >= RULES["min_orders"]
-            and item["purchaseRate"] is not None
-            and item["bounceRate"] is not None
-            and item["bounceRate"] <= RULES["max_bounce_rate"]
             and item["categoryClicks"] >= RULES["min_category_clicks"]
+        )
+        item["salesEvidence"] = (
+            "成交验证" if item["orders"] >= RULES["min_orders_for_sales_badge"]
+            else "待成交验证"
         )
         reasons = []
         if item["windowCoverage"] != len(window_dates):
             reasons.append("近四周商品数据不完整")
         if item["activeUsersAvg"] is None or item["activeUsersAvg"] < RULES["min_avg_weekly_active_users"]:
-            reasons.append("周均商品活跃用户不足")
+            reasons.append("周均商品活跃用户不足（作为评分维度，不单独淘汰）")
         if item["views"] < RULES["min_views"]:
             reasons.append("商品浏览样本不足")
         if item["cartIntensity"] is None or item["cartIntensity"] < RULES["min_cart_intensity"]:
-            reasons.append("商品加购强度未达标")
-        if item["orders"] < RULES["min_orders"]:
-            reasons.append("近四周没有成交订单")
+            reasons.append("商品加购表现偏弱（作为评分维度，不单独淘汰）")
+        if item["orders"] < RULES["min_orders_for_sales_badge"]:
+            reasons.append("近四周暂无成交订单（成交评分为低值）")
         if item["bounceRate"] is None or item["bounceRate"] > RULES["max_bounce_rate"]:
-            reasons.append("商品跳出率偏高")
+            reasons.append("商品跳出率偏高（作为评分维度，不单独淘汰）")
         if item["categoryClicks"] < RULES["min_category_clicks"]:
             reasons.append("该分类页近期点击证据不足")
         item["reasons"] = reasons
