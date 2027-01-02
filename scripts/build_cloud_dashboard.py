@@ -20,6 +20,12 @@ PAGES = ('dashboard.html', 'dashboard_collection.html', 'dashboard_click_rate.ht
 JSON_FILES = ('dashboard_detail.json', 'top50_data.json', 'category_data.json', 'category_revenue.json',
               'operations_data.json', 'category_quality_data.json')
 ASSETS = ('cloud-update.js', 'operations.js', 'operations.css')
+EXTRA_FILES = (
+    'category_quality_report.md',
+    'category_quality_tasks.csv',
+    'category_weekly_recommendations.csv',
+    'category_weekly_performance.csv',
+)
 CODE = ('aggregate_detail.py', 'update_pdp.py', 'test_product_names.py', 'test_traffic_data.py',
         'operations_traffic.py', 'brand_lookup.py', 'brand_map.json', 'test_operations_traffic.py',
         'test_brand_lookup.py', 'test_operations.cjs',
@@ -215,7 +221,7 @@ def package_site(work, destination, metadata):
         raise ValueError('发布目录必须不存在，防止残留文件被发布')
     public = destination / 'landing-page-data'
     public.mkdir(parents=True)
-    for name in (*PAGES, *JSON_FILES, *ASSETS):
+    for name in (*PAGES, *JSON_FILES, *ASSETS, *EXTRA_FILES):
         shutil.copyfile(work / 'landing-page-data' / name, public / name)
     (destination / '.nojekyll').touch()
     (destination / 'index.html').write_text(
