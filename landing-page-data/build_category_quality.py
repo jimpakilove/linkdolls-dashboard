@@ -11,6 +11,7 @@ RULES = {
     "min_avg_weekly_active_users": 20,
     "min_views": 30,
     "min_cart_intensity": 2.0,
+    "min_orders": 1,
     "max_bounce_rate": 40.0,
     "min_category_clicks": 3,
     "top_n": 10,
@@ -171,6 +172,8 @@ def category_products(slug, products, week_index, window_dates):
             "views": product.get("weeklyViews") or [],
             "users": product.get("weeklyUsers") or [],
             "carts": product.get("weeklyCarts") or [],
+            "orders": product.get("weeklyOrderCount") or [],
+            "purchased": product.get("weeklyPurchased") or [],
             "bounce": product.get("weeklyBounce") or [],
             "clicks": source.get("weeklyClicks") or [],
         }
@@ -181,6 +184,8 @@ def category_products(slug, products, week_index, window_dates):
         views = sum(at(arrays["views"], i) for i in present)
         users = sum(at(arrays["users"], i) for i in present)
         carts = sum(at(arrays["carts"], i) for i in present)
+        orders = sum(at(arrays["orders"], i) for i in present)
+        purchased = sum(at(arrays["purchased"], i) for i in present)
         bounce_weight = sum(at(arrays["bounce"], i) * at(arrays["views"], i) for i in present)
         clicks = sum(at(arrays["clicks"], i) for i in present)
         bounce = bounce_weight / views if views > 0 else None
@@ -205,6 +210,8 @@ def category_products(slug, products, week_index, window_dates):
             week_views = at(arrays["views"], index)
             week_carts = at(arrays["carts"], index)
             week_bounce = at(arrays["bounce"], index)
+            week_orders = at(arrays["orders"], index)
+            week_purchased = at(arrays["purchased"], index)
             weekly_metrics.append({
                 "week": day,
                 "available": True,
@@ -213,6 +220,12 @@ def category_products(slug, products, week_index, window_dates):
                 "cartAdds": int(week_carts),
                 "cartIntensity": (
                     round(week_carts / week_views * 100, 2)
+                    if week_views > 0 else None
+                ),
+                "orders": int(week_orders),
+                "purchasedUnits": int(week_purchased),
+                "purchaseRate": (
+                    round(week_orders / week_views * 100, 2)
                     if week_views > 0 else None
                 ),
                 "bounceRate": week_bounce if week_views > 0 else None,
@@ -224,6 +237,8 @@ def category_products(slug, products, week_index, window_dates):
             "activeUsersAvg": round(active_avg, 2) if active_avg is not None else None,
             "views": int(views), "cartAdds": int(carts),
             "cartIntensity": round(intensity, 2) if intensity is not None else None,
+            "orders": int(orders), "purchasedUnits": int(purchased),
+            "purchaseRate": round(orders / views * 100, 2) if views > 0 else None,
             "bounceRate": round(bounce, 2) if bounce is not None else None,
             "categoryClicks": int(clicks), "windowCoverage": coverage,
             "weeklyMetrics": weekly_metrics,
@@ -231,15 +246,18 @@ def category_products(slug, products, week_index, window_dates):
 
     active_values = [x["activeUsersAvg"] for x in candidates]
     cart_values = [x["cartIntensity"] for x in candidates]
+    purchase_values = [x["purchaseRate"] for x in candidates]
     bounce_values = [x["bounceRate"] for x in candidates]
     click_values = [x["categoryClicks"] for x in candidates]
     for item in candidates:
         active_rank = product_percentile(active_values, item["activeUsersAvg"] or 0)
         cart_rank = product_percentile(cart_values, item["cartIntensity"] or 0)
+        purchase_rank = product_percentile(purchase_values, item["purchaseRate"] or 0)
         bounce_rank = 100 - product_percentile(bounce_values, item["bounceRate"] or 100)
         click_rank = product_percentile(click_values, item["categoryClicks"])
         item["score"] = round(
-            active_rank * 0.30 + cart_rank * 0.40 + bounce_rank * 0.25 + click_rank * 0.05, 1
+            active_rank * 0.25 + cart_rank * 0.30
+            + purchase_rank * 0.25 + bounce_rank * 0.15 + click_rank * 0.05, 1
         )
         item["qualified"] = (
             item["windowCoverage"] == len(window_dates)
@@ -248,6 +266,8 @@ def category_products(slug, products, week_index, window_dates):
             and item["views"] >= RULES["min_views"]
             and item["cartIntensity"] is not None
             and item["cartIntensity"] >= RULES["min_cart_intensity"]
+            and item["orders"] >= RULES["min_orders"]
+            and item["purchaseRate"] is not None
             and item["bounceRate"] is not None
             and item["bounceRate"] <= RULES["max_bounce_rate"]
             and item["categoryClicks"] >= RULES["min_category_clicks"]
@@ -261,6 +281,8 @@ def category_products(slug, products, week_index, window_dates):
             reasons.append("商品浏览样本不足")
         if item["cartIntensity"] is None or item["cartIntensity"] < RULES["min_cart_intensity"]:
             reasons.append("商品加购强度未达标")
+        if item["orders"] < RULES["min_orders"]:
+            reasons.append("近四周没有成交订单")
         if item["bounceRate"] is None or item["bounceRate"] > RULES["max_bounce_rate"]:
             reasons.append("商品跳出率偏高")
         if item["categoryClicks"] < RULES["min_category_clicks"]:
@@ -649,6 +671,7 @@ def write_reports(result):
         writer.writerow([
             "category", "rank", "sku", "product", "score", "weekly_active_users_avg",
             "product_views", "cart_adds", "cart_intensity_per_100_views",
+            "orders", "purchased_units", "purchase_rate_per_100_views",
             "product_bounce_rate", "category_clicks",
         ])
         for item in result["categories"]:
@@ -656,7 +679,8 @@ def write_reports(result):
                 writer.writerow([
                     item["slug"], rank, product["code"], product["name"], product["score"],
                     product["activeUsersAvg"], product["views"], product["cartAdds"],
-                    product["cartIntensity"], product["bounceRate"], product["categoryClicks"],
+                    product["cartIntensity"], product["orders"], product["purchasedUnits"],
+                    product["purchaseRate"], product["bounceRate"], product["categoryClicks"],
                 ])
 
     weekly_path = BASE / "category_weekly_performance.csv"
@@ -667,6 +691,7 @@ def write_reports(result):
             "sessions", "page_active_users", "page_add_to_cart_rate",
             "page_conversion_rate", "page_bounce_rate", "product_active_users",
             "product_views", "product_cart_adds", "product_cart_intensity",
+            "product_orders", "purchased_units", "product_purchase_rate",
             "product_bounce_rate", "category_clicks",
         ])
         for item in result["categories"]:
@@ -682,7 +707,8 @@ def write_reports(result):
                         "product", week["week"], item["slug"], item["owner"],
                         product["code"], product["name"], "", "", "", "", "",
                         week["activeUsers"], week["views"], week["cartAdds"],
-                        week["cartIntensity"], week["bounceRate"], week["categoryClicks"],
+                        week["cartIntensity"], week["orders"], week["purchasedUnits"],
+                        week["purchaseRate"], week["bounceRate"], week["categoryClicks"],
                     ])
 
 
