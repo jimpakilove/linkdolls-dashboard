@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 BASE = Path(__file__).resolve().parent
 RULES = {
     "min_avg_weekly_active_users": 20,
-    "min_views": 30,
+    "min_views": 20,
     "min_cart_intensity": 2.0,
     "min_orders_for_sales_badge": 1,
     "max_bounce_rate": 40.0,
@@ -265,7 +265,6 @@ def category_products(slug, products, week_index, window_dates):
         item["qualified"] = (
             item["windowCoverage"] == len(window_dates)
             and item["views"] >= RULES["min_views"]
-            and item["categoryClicks"] >= RULES["min_category_clicks"]
         )
         item["salesEvidence"] = (
             "成交验证" if item["orders"] >= RULES["min_orders_for_sales_badge"]
@@ -305,6 +304,8 @@ def product_optimization_reasons(product):
         reasons.append("商品加购强度偏低")
     if product.get("orders", 0) < RULES["min_orders_for_sales_badge"]:
         reasons.append("近四周没有成交订单")
+    if product.get("categoryClicks", 0) < RULES["min_category_clicks"]:
+        reasons.append("该分类页近期点击偏低")
     if product.get("bounceRate") is None or product["bounceRate"] > RULES["max_bounce_rate"]:
         reasons.append("商品跳出率偏高")
     return reasons
@@ -654,7 +655,7 @@ def build_quality_data(detail, pdp, target_rows, receipt=None, generated_at=None
         "benchmarks": benchmarks,
         "recommendationRules": dict(RULES),
         "recommendationScoring": "流量 25%、加购 30%、成交 25%、低跳出 15%、分类点击 5%；每个分类页独立排名。",
-        "optimizationRule": "从非 TOP10 且数据完整、分类点击和浏览样本足够的产品中，筛选流量偏低、加购偏弱、近四周无成交或跳出率偏高的产品，按问题严重度和流量影响排序。",
+        "optimizationRule": "从非 TOP10 且近四周数据完整、浏览样本足够的历史分类归因产品中，筛选流量偏低、加购偏弱、近四周无成交、近期分类点击偏低或跳出率偏高的产品，按问题严重度和流量影响排序。",
         "weeklyReportRequirement": "每个分类页每周提交一份运营优化情况报告，必须分别填写 TOP10 推荐产品复核、待优化产品复核、本周优化动作、结果和下周计划。",
         "summary": summary,
         "categories": categories,
