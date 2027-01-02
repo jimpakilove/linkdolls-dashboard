@@ -190,6 +190,34 @@ def category_products(slug, products, week_index, window_dates):
             1 for i in indexes if i is not None
             and all(i < len(arrays[key]) for key in arrays)
         )
+        weekly_metrics = []
+        for day, index in zip(window_dates, indexes):
+            week_available = index is not None and all(
+                index < len(arrays[key]) for key in arrays
+            )
+            if not week_available:
+                weekly_metrics.append({
+                    "week": day, "available": False, "activeUsers": None,
+                    "views": None, "cartAdds": None, "cartIntensity": None,
+                    "bounceRate": None, "categoryClicks": None,
+                })
+                continue
+            week_views = at(arrays["views"], index)
+            week_carts = at(arrays["carts"], index)
+            week_bounce = at(arrays["bounce"], index)
+            weekly_metrics.append({
+                "week": day,
+                "available": True,
+                "activeUsers": int(at(arrays["users"], index)),
+                "views": int(week_views),
+                "cartAdds": int(week_carts),
+                "cartIntensity": (
+                    round(week_carts / week_views * 100, 2)
+                    if week_views > 0 else None
+                ),
+                "bounceRate": week_bounce if week_views > 0 else None,
+                "categoryClicks": int(at(arrays["clicks"], index)),
+            })
         candidates.append({
             "code": str(product.get("code") or ""),
             "name": str(product.get("name") or product.get("code") or ""),
@@ -198,6 +226,7 @@ def category_products(slug, products, week_index, window_dates):
             "cartIntensity": round(intensity, 2) if intensity is not None else None,
             "bounceRate": round(bounce, 2) if bounce is not None else None,
             "categoryClicks": int(clicks), "windowCoverage": coverage,
+            "weeklyMetrics": weekly_metrics,
         })
 
     active_values = [x["activeUsersAvg"] for x in candidates]
