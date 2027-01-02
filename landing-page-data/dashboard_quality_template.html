@@ -111,8 +111,16 @@ function updateTrackingSnapshot(){
  $("trackingSnapshot").textContent="本周指标快照：Sessions "+n(snapshot.pageSessions)+" · 活跃用户 "+n(snapshot.pageActiveUsers)+" · 页面加购率 "+pct(snapshot.pageAddToCartRate)+" · 页面转化率 "+pct(snapshot.pageConversionRate)+" · 页面跳出率 "+pct(snapshot.pageBounceRate)+"；产品 "+(snapshot.productCode||"—")+"：浏览 "+n(snapshot.productViews)+" · 加购件数 "+n(snapshot.productCartAdds)+" · 商品加购强度 "+pct(snapshot.productCartIntensity)+" · 商品跳出率 "+pct(snapshot.productBounceRate);
  return snapshot;
 }
+function allOptimizationLogs(){
+ const merged=new Map();
+ [...optimizationLogs,...sharedGitHubLogs].forEach(function(x){
+  const key=[x.week,x.category,x.owner].join("|");
+  if(!merged.has(key)||x.source==="GitHub")merged.set(key,x);
+ });
+ return [...merged.values()];
+}
 function renderOptimizationLogs(){
- const all=[...sharedGitHubLogs,...optimizationLogs].sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+ const all=allOptimizationLogs().sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
  $("logCount").textContent=all.length+" 条";
  if(!all.length){$("optimizationLogs").innerHTML='<div class="empty">还没有优化记录。填写上方表单后即可保存。</div>';return;}
  $("optimizationLogs").innerHTML=all.slice(0,30).map(x=>'<article class="logitem"><b>'+esc(x.week)+" · "+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">负责人：'+esc(x.owner||"—")+' · 产品：'+esc(x.productCode||"—")+' · '+esc(x.source==="GitHub"?"GitHub 共享记录":"本地记录")+'</div><p><b>优化动作：</b>'+esc(x.actions||"—")+'</p><p><b>结果观察：</b>'+esc(x.result||"—")+'</p><p><b>数据快照：</b>Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品跳出 '+pct(x.productBounceRate)+'</p>'+(x.githubUrl?'<div class="logactions"><a href="'+esc(x.githubUrl)+'" target="_blank" rel="noopener">查看 GitHub 记录 ↗</a></div>':"")+'</article>').join("");
@@ -147,7 +155,7 @@ function initTracking(){
 }
 function exportOptimizationLogs(){
  const rows=[["week","category","owner","status","product_code","issue","actions","result","next_action","page_sessions","page_active_users","page_add_to_cart_rate","page_conversion_rate","page_bounce_rate","product_views","product_cart_adds","product_cart_intensity","product_bounce_rate","created_at"]];
- optimizationLogs.forEach(x=>rows.push([x.week,x.category,x.owner,x.status,x.productCode,x.issue,x.actions,x.result,x.nextAction,x.pageSessions,x.pageActiveUsers,x.pageAddToCartRate,x.pageConversionRate,x.pageBounceRate,x.productViews,x.productCartAdds,x.productCartIntensity,x.productBounceRate,x.createdAt]));
+ allOptimizationLogs().forEach(x=>rows.push([x.week,x.category,x.owner,x.status,x.productCode,x.issue,x.actions,x.result,x.nextAction,x.pageSessions,x.pageActiveUsers,x.pageAddToCartRate,x.pageConversionRate,x.pageBounceRate,x.productViews,x.productCartAdds,x.productCartIntensity,x.productBounceRate,x.createdAt]));
  download("linkdolls_weekly_optimization_log.csv",rows);
 }
 async function syncGitHubLogs(){
@@ -166,7 +174,7 @@ async function syncGitHubLogs(){
 }
 
 function renderOwners(){
- const allLogs=[...sharedGitHubLogs,...optimizationLogs];
+ const allLogs=allOptimizationLogs();
  $("ownersList").innerHTML=D.ownerReports.map(function(o){
   const tasks=o.tasks.map(function(t){
    const actions=t.actions.map(function(a){return '<li>'+esc(a)+'</li>';}).join("");
