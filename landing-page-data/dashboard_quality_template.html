@@ -210,10 +210,10 @@ function initTracking(){
  cat.value=selected||D.categories[0]?.slug||"";
  cat.onchange=()=>{renderTrackingMetrics();renderOptimizationLogs();};
  $("trackingCohort").onchange=()=>{$("logCohort").value=$("trackingCohort").value;renderTrackingMetrics();};
- $("trackingProduct").onchange=()=>{$("logProduct").value=$("trackingProduct").value;updateTrackingSnapshot();};
+ $("trackingProduct").onchange=()=>{$("logProduct").value=$("trackingProduct").value;renderTrackingMetrics();};
  $("logCohort").onchange=()=>{$("trackingCohort").value=$("logCohort").value;renderTrackingMetrics();};
  $("logWeek").onchange=()=>{updateTrackingSnapshot();renderReportCoverage();};
- $("logProduct").onchange=updateTrackingSnapshot;
+ $("logProduct").onchange=()=>{$("trackingProduct").value=$("logProduct").value;renderTrackingMetrics();};
  $("optimizationForm").addEventListener("submit",function(event){
   event.preventDefault();
   const category=selectedTrackingCategory(),snapshot=updateTrackingSnapshot();
