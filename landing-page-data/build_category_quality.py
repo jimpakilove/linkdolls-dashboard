@@ -720,6 +720,45 @@ def write_reports(result):
                 f'{product["cartIntensity"]:.2f}% | {product["bounceRate"]:.2f}% | {product["categoryClicks"]} |'
             )
         lines.append("")
+    lines += ["## 分类页需要优化的产品", ""]
+    for item in result["categories"]:
+        lines += [
+            f'### {item["slug"]} · {item["optimizationCandidateCount"]} 个待优化候选',
+            "",
+        ]
+        if not item["optimizationCandidates"]:
+            lines += ["当前没有达到整改筛选条件的产品。", ""]
+            continue
+        lines += [
+            "| SKU | 商品 | 优先级 | 流量 | 加购强度 | 订单 | 成交率/浏览 | 跳出率 | 问题 |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---|",
+        ]
+        for product in item["optimizationCandidates"]:
+            lines.append(
+                f'| {product["code"]} | {product["name"].replace("|", "/")} | '
+                f'{product["optimizationPriority"]} | {product["activeUsersAvg"]:.1f} | '
+                f'{product["cartIntensity"]:.2f}% | {product["orders"]} | '
+                f'{product["purchaseRate"]:.2f}% | {product["bounceRate"]:.2f}% | '
+                f'{"；".join(product["optimizationReasons"])} |'
+            )
+        lines.append("")
+    lines += ["## TOP10 与待优化产品每周表现对比", ""]
+    for item in result["categories"]:
+        lines += [f'### {item["slug"]}', ""]
+        lines += [
+            "| 周次 | TOP10 浏览 | TOP10 加购 | TOP10 订单 | TOP10 跳出 | 待优化浏览 | 待优化加购 | 待优化订单 | 待优化跳出 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for row in item["weeklyCohortComparison"]:
+            rec, opt = row["recommended"], row["needsOptimization"]
+            def val(x):
+                return f"{x:.2f}" if x is not None else "—"
+            lines.append(
+                f'| {row["week"]} | {rec["views"]} | {rec["cartAdds"]} | {rec["orders"]} | '
+                f'{val(rec["bounceRate"])}% | {opt["views"]} | {opt["cartAdds"]} | '
+                f'{opt["orders"]} | {val(opt["bounceRate"])}% |'
+            )
+        lines.append("")
     lines += ["## 负责人整改任务", ""]
     for owner in result["ownerReports"]:
         lines += [f'### {owner["owner"]}', ""]
@@ -760,19 +799,28 @@ def write_reports(result):
     with products_path.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow([
-            "category", "rank", "sku", "product", "score", "weekly_active_users_avg",
-            "product_views", "cart_adds", "cart_intensity_per_100_views",
-            "orders", "purchased_units", "purchase_rate_per_100_views",
-            "product_bounce_rate", "category_clicks",
+            "cohort", "category", "rank", "sku", "product", "score",
+            "weekly_active_users_avg", "product_views", "cart_adds",
+            "cart_intensity_per_100_views", "orders", "purchased_units",
+            "purchase_rate_per_100_views", "product_bounce_rate", "category_clicks",
+            "optimization_priority", "optimization_reasons",
         ])
         for item in result["categories"]:
-            for rank, product in enumerate(item["recommendations"], 1):
-                writer.writerow([
-                    item["slug"], rank, product["code"], product["name"], product["score"],
-                    product["activeUsersAvg"], product["views"], product["cartAdds"],
-                    product["cartIntensity"], product["orders"], product["purchasedUnits"],
-                    product["purchaseRate"], product["bounceRate"], product["categoryClicks"],
-                ])
+            cohorts = [
+                ("recommended_top10", item["recommendations"]),
+                ("needs_optimization", item["optimizationCandidates"]),
+            ]
+            for cohort, products in cohorts:
+                for rank, product in enumerate(products, 1):
+                    writer.writerow([
+                        cohort, item["slug"], rank, product["code"], product["name"],
+                        product["score"], product["activeUsersAvg"], product["views"],
+                        product["cartAdds"], product["cartIntensity"], product["orders"],
+                        product["purchasedUnits"], product["purchaseRate"],
+                        product["bounceRate"], product["categoryClicks"],
+                        product.get("optimizationPriority", ""),
+                        "；".join(product.get("optimizationReasons", [])),
+                    ])
 
     weekly_path = BASE / "category_weekly_performance.csv"
     with weekly_path.open("w", encoding="utf-8-sig", newline="") as handle:
@@ -792,15 +840,19 @@ def write_reports(result):
                     week["sessions"], week["activeUsers"], week["addToCartRate"],
                     week["conversionRate"], week["bounceRate"], "", "", "", "", "", "",
                 ])
-            for product in item["recommendations"]:
-                for week in product.get("weeklyMetrics", []):
-                    writer.writerow([
-                        "product", week["week"], item["slug"], item["owner"],
-                        product["code"], product["name"], "", "", "", "", "",
-                        week["activeUsers"], week["views"], week["cartAdds"],
-                        week["cartIntensity"], week["orders"], week["purchasedUnits"],
-                        week["purchaseRate"], week["bounceRate"], week["categoryClicks"],
-                    ])
+            for cohort, products in (
+                ("recommended_top10", item["recommendations"]),
+                ("needs_optimization", item["optimizationCandidates"]),
+            ):
+                for product in products:
+                    for week in product.get("weeklyMetrics", []):
+                        writer.writerow([
+                            cohort, week["week"], item["slug"], item["owner"],
+                            product["code"], product["name"], "", "", "", "", "",
+                            week["activeUsers"], week["views"], week["cartAdds"],
+                            week["cartIntensity"], week["orders"], week["purchasedUnits"],
+                            week["purchaseRate"], week["bounceRate"], week["categoryClicks"],
+                        ])
 
 
 def main():
