@@ -848,7 +848,7 @@ def write_reports(result):
                 writer.writerow([
                     "category", week["week"], item["slug"], item["owner"], "", "",
                     week["sessions"], week["activeUsers"], week["addToCartRate"],
-                    week["conversionRate"], week["bounceRate"], "", "", "", "", "", "",
+                    week["conversionRate"], week["bounceRate"], "", "", "", "", "", "", "", "", "",
                 ])
             for cohort, products in (
                 ("recommended_top10", item["recommendations"]),
