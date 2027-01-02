@@ -163,13 +163,13 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertEqual(good["recommendations"][0]["salesEvidence"], "待成交验证")
         self.assertIn("近四周暂无成交订单（成交评分为低值）", good["recommendations"][0]["reasons"])
 
-    def test_product_requires_current_category_clicks(self):
+    def test_low_recent_category_clicks_reduce_relevance_but_do_not_hide_product(self):
         detail, pdp, targets = self.fixture()
         pdp["products"][0]["trafficSources"][0]["weeklyClicks"] = [10, 10, 10, 10, 0, 0, 0, 0]
         result = build_quality_data(detail, pdp, targets)
         good = next(x for x in result["categories"] if x["slug"] == "test")
-        self.assertFalse(good["recommendations"])
-        self.assertIn("该分类页近期点击证据不足", good["nearMisses"][0]["reasons"])
+        self.assertEqual(len(good["recommendations"]), 1)
+        self.assertIn("该分类页近期点击证据不足", good["recommendations"][0]["reasons"])
 
     def test_owner_report_has_actionable_tasks(self):
         detail, pdp, targets = self.fixture()
