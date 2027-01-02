@@ -116,15 +116,16 @@ function selectedTrackingProduct(category){
 }
 function renderReportCoverage(){
  const week=$("logWeek")?.value||"";
- const logs=allOptimizationLogs();
- const submitted=new Set(logs.filter(x=>x.week===week).map(x=>x.category));
+ const logs=allOptimizationLogs().filter(x=>x.week===week);
+ const byCategory=new Map(logs.map(x=>[x.category,x]));
+ const filled=byCategory.size;
+ const shared=logs.filter(x=>x.source==="GitHub").length;
  const rows=D.categories.map(function(c){
-  const done=submitted.has(c.slug);
-  return '<tr><td>'+esc(c.slug)+'</td><td>'+esc(c.owner)+'</td><td>'+(
-   done?'<span class="pill good">已提交</span>':'<span class="pill watch">待填写</span>'
-  )+'</td></tr>';
+  const record=byCategory.get(c.slug);
+  const status=record?(record.source==="GitHub"?'<span class="pill good">GitHub 已共享</span>':'<span class="pill watch">已填写 · 待共享</span>'):'<span class="pill bad">待填写</span>';
+  return '<tr><td>'+esc(c.slug)+'</td><td>'+esc(c.owner)+'</td><td>'+status+'</td></tr>';
  }).join("");
- $("reportCoverage").innerHTML='<div class="sub">报告周：'+esc(week||"未选择")+' · 已提交 '+submitted.size+'/'+D.categories.length+' 个分类页报告</div><div class="trendtable"><table><thead><tr><th>分类页</th><th>负责人</th><th>周报状态</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+ $("reportCoverage").innerHTML='<div class="sub">报告周：'+esc(week||"未选择")+' · 已填写 '+filled+'/'+D.categories.length+' 个分类页 · GitHub 已共享 '+shared+' 份</div><div class="trendtable"><table><thead><tr><th>分类页</th><th>负责人</th><th>周报状态</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 function renderTrackingMetrics(){
  const category=selectedTrackingCategory();if(!category)return;
