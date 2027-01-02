@@ -140,10 +140,10 @@ function initTracking(){
   const record={id:"local-"+Date.now(),createdAt:new Date().toISOString(),week:$("logWeek").value,category:category.slug,owner:$("logOwner").value,status:$("logStatus").value,productCode:$("logProduct").value,issue:$("logIssue").value.trim(),actions:$("logActions").value.trim(),result:$("logResult").value.trim(),nextAction:$("logNext").value.trim(),...snapshot,source:"local"};
   if(!record.actions){$("trackingSaveStatus").textContent="请填写本周实际完成的优化动作。";return;}
   optimizationLogs=[record,...optimizationLogs.filter(x=>!(x.week===record.week&&x.category===record.category&&x.owner===record.owner))];
-  const saved=saveLocalLogs();refreshGitHubIssueLink(record);renderOptimizationLogs();
+  const saved=saveLocalLogs();refreshGitHubIssueLink(record);renderOptimizationLogs();renderOwners();
   $("trackingSaveStatus").textContent=saved?"已保存在当前浏览器。要让团队共同查看，请点击“提交到 GitHub”。":"浏览器未允许本地存储；请尽快导出 CSV，避免记录丢失。";
  });
- renderTrackingMetrics();renderOptimizationLogs();
+ renderTrackingMetrics();renderOptimizationLogs();renderOwners();
 }
 function exportOptimizationLogs(){
  const rows=[["week","category","owner","status","product_code","issue","actions","result","next_action","page_sessions","page_active_users","page_add_to_cart_rate","page_conversion_rate","page_bounce_rate","product_views","product_cart_adds","product_cart_intensity","product_bounce_rate","created_at"]];
@@ -161,17 +161,20 @@ async function syncGitHubLogs(){
    let record={};try{if(match)record=JSON.parse(match[1]);}catch(e){}
    return {...record,githubUrl:x.html_url,createdAt:x.created_at,source:"GitHub",status:record.status||"已提交"};
   });
-  renderOptimizationLogs();status.textContent="已同步 "+sharedGitHubLogs.length+" 条 GitHub 共享周报。";
+  renderOptimizationLogs();renderOwners();status.textContent="已同步 "+sharedGitHubLogs.length+" 条 GitHub 共享周报。";
  }catch(error){status.textContent="无法同步 GitHub 共享记录："+error.message+"。本地记录仍可使用并导出。";}
 }
 
 function renderOwners(){
+ const allLogs=[...sharedGitHubLogs,...optimizationLogs];
  $("ownersList").innerHTML=D.ownerReports.map(function(o){
   const tasks=o.tasks.map(function(t){
    const actions=t.actions.map(function(a){return '<li>'+esc(a)+'</li>';}).join("");
    return '<div class="task"><b>'+esc(t.priority)+' · '+esc(t.slug)+'</b> '+pill(t.status)+'<div class="sub">'+esc(t.alerts.join("、"))+'</div><ul>'+actions+'</ul></div>';
   }).join("");
-  return '<article class="owner"><b>'+esc(o.owner)+'</b><div class="sub">'+o.pageCount+' 页 · 不合格 '+o.unqualified+' · 关注 '+o.watch+' · 数据不足 '+o.insufficient+' · 推荐位 '+o.recommendationSlots+'</div>'+(tasks||'<div class="empty">当前没有整改任务</div>')+'</article>';
+  const progress=allLogs.filter(x=>x.owner===o.owner).sort((a,b)=>String(b.week||"").localeCompare(String(a.week||""))).slice(0,6);
+  const progressHtml=progress.length?'<h4>最近每周优化反馈</h4>'+progress.map(x=>'<div class="task"><b>'+esc(x.week)+' · '+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">'+esc(x.actions||"未填写优化动作")+'</div><div class="sub">Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品跳出 '+pct(x.productBounceRate)+'</div></div>').join(""):'<div class="sub">尚无负责人周优化反馈记录。</div>';
+  return '<article class="owner"><b>'+esc(o.owner)+'</b><div class="sub">'+o.pageCount+' 页 · 不合格 '+o.unqualified+' · 关注 '+o.watch+' · 数据不足 '+o.insufficient+' · 推荐位 '+o.recommendationSlots+'</div>'+(tasks||'<div class="empty">当前没有整改任务</div>')+progressHtml+'</article>';
  }).join("");
 }
 function renderQuality(){
