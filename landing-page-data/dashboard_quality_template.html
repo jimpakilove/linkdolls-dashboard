@@ -3,16 +3,36 @@
 <title>LinkDolls AI 运营决策中心（开发预览）</title>
 <style>
 :root{--bg:#f4f6fa;--card:#fff;--ink:#172437;--muted:#687789;--line:#e5ebf2;--blue:#245bd6;--red:#b42318;--redbg:#fff0ee;--amber:#a15c00;--amberbg:#fff5e3;--green:#137a4b;--greenbg:#eaf7ef}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}.app{max-width:1450px;margin:auto;padding:22px}.hero{background:linear-gradient(120deg,#142a4b,#244f8b);color:white;border-radius:16px;padding:24px;margin-bottom:15px}.hero h1{margin:5px 0;font-size:26px}.hero p{margin:0;color:#d6e2f4}.stamp{float:right;border:1px solid #7894bc;padding:6px 10px;border-radius:99px;font-size:11px}.notice{background:#fff8e8;border:1px solid #edcf8e;padding:11px 14px;border-radius:9px;margin-bottom:14px;color:#735019;font-size:12px}.tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}.tabs button,.btn{border:1px solid #d4dce6;background:#fff;border-radius:8px;padding:9px 13px;cursor:pointer;color:#334155;font-weight:700}.tabs button.active{background:#eaf1ff;color:#1f50bf;border-color:#b8caf2}.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}.kpi,.panel{background:#fff;border:1px solid var(--line);border-radius:12px}.kpi{padding:13px}.kpi small{color:var(--muted)}.kpi b{display:block;font-size:27px}.red{color:var(--red)}.amber{color:var(--amber)}.green{color:var(--green)}.panel{margin-bottom:14px;overflow:hidden}.head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;align-items:center}.body{padding:15px 16px}.sub{font-size:11px;color:var(--muted)}.toolbar{display:flex;gap:8px;flex-wrap:wrap}.control{height:35px;border:1px solid #d5dde7;border-radius:8px;padding:0 10px;background:#fff}.search{min-width:210px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:800px}th,td{text-align:left;padding:10px;border-bottom:1px solid #edf0f4;font-size:12px}th{background:#f8fafc;color:var(--muted)}tbody tr{cursor:pointer}tbody tr:hover,tbody tr.selected{background:#edf3ff}.pill{display:inline-block;padding:4px 8px;border-radius:99px;font-size:11px;font-weight:700}.bad{background:var(--redbg);color:var(--red)}.watch{background:var(--amberbg);color:var(--amber)}.good{background:var(--greenbg);color:var(--green)}.unknown{background:#eff2f6;color:#566477}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.metric,.week,.pmetric{background:#f7f9fc;border:1px solid #edf0f4;border-radius:8px;padding:9px}.metric small,.pmetric small{display:block;color:var(--muted);font-size:10px}.metric b{font-size:18px}.weeks,.products{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.week small{color:var(--muted);font-size:10px}.product{border:1px solid var(--line);border-radius:9px;padding:11px}.ptop{display:flex;justify-content:space-between;gap:8px}.code{color:var(--blue);font-weight:800}.pname{font-weight:700;font-size:12px}.pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:9px}.pmetric b{font-size:12px}.alert{background:#fff7f6;border:1px solid #f2d4d0;color:#872e27;border-radius:8px;padding:9px;margin:7px 0;font-size:12px}.owner{border:1px solid var(--line);border-radius:9px;padding:12px;margin-bottom:9px}.task{border-top:1px solid #edf0f4;padding:9px 0}.empty{border:1px dashed #ccd5df;border-radius:8px;padding:16px;text-align:center;color:var(--muted)}[hidden]{display:none!important}.foot{text-align:center;color:#7d8997;font-size:11px;padding:12px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}.app{max-width:1450px;margin:auto;padding:22px}.hero{background:linear-gradient(120deg,#142a4b,#244f8b);color:white;border-radius:16px;padding:24px;margin-bottom:15px}.hero h1{margin:5px 0;font-size:26px}.hero p{margin:0;color:#d6e2f4}.stamp{float:right;border:1px solid #7894bc;padding:6px 10px;border-radius:99px;font-size:11px}.notice{background:#fff8e8;border:1px solid #edcf8e;padding:11px 14px;border-radius:9px;margin-bottom:14px;color:#735019;font-size:12px}.tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}.tabs button,.btn{border:1px solid #d4dce6;background:#fff;border-radius:8px;padding:9px 13px;cursor:pointer;color:#334155;font-weight:700}.tabs button.active{background:#eaf1ff;color:#1f50bf;border-color:#b8caf2}.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}.kpi,.panel{background:#fff;border:1px solid var(--line);border-radius:12px}.kpi{padding:13px}.kpi small{color:var(--muted)}.kpi b{display:block;font-size:27px}.red{color:var(--red)}.amber{color:var(--amber)}.green{color:var(--green)}.panel{margin-bottom:14px;overflow:hidden}.head{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;align-items:center}.body{padding:15px 16px}.sub{font-size:11px;color:var(--muted)}.toolbar{display:flex;gap:8px;flex-wrap:wrap}.control{height:35px;border:1px solid #d5dde7;border-radius:8px;padding:0 10px;background:#fff}.search{min-width:210px}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:800px}th,td{text-align:left;padding:10px;border-bottom:1px solid #edf0f4;font-size:12px}th{background:#f8fafc;color:var(--muted)}tbody tr{cursor:pointer}tbody tr:hover,tbody tr.selected{background:#edf3ff}.pill{display:inline-block;padding:4px 8px;border-radius:99px;font-size:11px;font-weight:700}.bad{background:var(--redbg);color:var(--red)}.watch{background:var(--amberbg);color:var(--amber)}.good{background:var(--greenbg);color:var(--green)}.unknown{background:#eff2f6;color:#566477}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.metric,.week,.pmetric{background:#f7f9fc;border:1px solid #edf0f4;border-radius:8px;padding:9px}.metric small,.pmetric small{display:block;color:var(--muted);font-size:10px}.metric b{font-size:18px}.weeks,.products{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.week small{color:var(--muted);font-size:10px}.product{border:1px solid var(--line);border-radius:9px;padding:11px}.ptop{display:flex;justify-content:space-between;gap:8px}.code{color:var(--blue);font-weight:800}.pname{font-weight:700;font-size:12px}.pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:9px}.pmetric b{font-size:12px}.alert{background:#fff7f6;border:1px solid #f2d4d0;color:#872e27;border-radius:8px;padding:9px;margin:7px 0;font-size:12px}.owner{border:1px solid var(--line);border-radius:9px;padding:12px;margin-bottom:9px}.task{border-top:1px solid #edf0f4;padding:9px 0}.empty{border:1px dashed #ccd5df;border-radius:8px;padding:16px;text-align:center;color:var(--muted)}.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.field{display:flex;flex-direction:column;gap:5px}.field label{font-size:11px;font-weight:700;color:#526174}.field input,.field select,.field textarea{width:100%;border:1px solid #d5dde7;border-radius:8px;padding:9px 10px;font:inherit;font-size:13px;background:#fff;color:var(--ink)}.field textarea{min-height:78px;resize:vertical}.field.full{grid-column:1/-1}.formactions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.primary{background:#245bd6;color:#fff;border-color:#245bd6}.trendtable{overflow:auto}.trendtable table{min-width:650px}.localnote{background:#eef4ff;color:#34527f;border:1px solid #d6e2f5;border-radius:8px;padding:9px 11px;font-size:11px;margin:9px 0}.logitem{border:1px solid var(--line);border-radius:9px;padding:11px;margin:8px 0}.logitem small{color:var(--muted)}.logitem p{margin:5px 0;font-size:12px}.logactions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.logactions a{font-size:12px;color:var(--blue)}[hidden]{display:none!important}.foot{text-align:center;color:#7d8997;font-size:11px;padding:12px}
 @media(max-width:950px){.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(3,1fr)}}@media(max-width:600px){.app{padding:10px}.hero h1{font-size:21px}.kpis{grid-template-columns:repeat(2,1fr)}.metrics{grid-template-columns:repeat(2,1fr)}.weeks,.products{grid-template-columns:1fr}.search{min-width:100%}.head{display:block}}
 </style></head><body><main class="app">
 <header class="hero"><span class="stamp">DEVELOPMENT PREVIEW · 不影响正式看板</span><div class="sub" style="color:#bfd2ef">LINKDOLLS · AI OPERATIONS CENTER</div><h1>AI 运营决策中心</h1><p>分类页质量监控 · 每周优质产品推荐 · 负责人整改报告</p></header>
 <div class="notice" id="notice">正在读取数据……</div>
-<nav class="tabs"><button class="active" data-tab="overview">运营总览</button><button data-tab="monthly">月度页面监控</button><button data-tab="weekly">每周 TOP 10 推荐</button><button data-tab="owners">负责人工作报告</button><button data-tab="quality">数据口径与质量</button></nav>
+<nav class="tabs"><button class="active" data-tab="overview">运营总览</button><button data-tab="monthly">月度页面监控</button><button data-tab="weekly">每周 TOP 10 推荐</button><button data-tab="tracking">每周优化跟踪</button><button data-tab="owners">负责人工作报告</button><button data-tab="quality">数据口径与质量</button></nav>
 <div class="kpis" id="kpis"></div>
 <section id="overview" class="view"><div class="grid2"><section class="panel"><div class="head"><b>重点预警</b></div><div class="body" id="alerts"></div></section><section class="panel"><div class="head"><b>产品推荐覆盖</b></div><div class="body" id="coverage"></div></section></div><section class="panel"><div class="head"><b>分类页健康度</b><button class="btn" onclick="tab('monthly')">查看全部 →</button></div><div class="tablewrap" id="overviewTable"></div></section></section>
 <section id="monthly" class="view" hidden><section class="panel"><div class="head"><div><b>月度加购率与转化率</b><div class="sub" id="period"></div></div><div class="toolbar"><input id="search" class="control search" placeholder="搜索分类页或负责人"><select id="filter" class="control"><option>全部</option><option>不合格</option><option>关注</option><option>达标</option><option>数据不足</option></select></div></div><div class="tablewrap" id="monthTable"></div></section><section class="panel"><div class="head"><b>页面月度诊断</b><span id="badge"></span></div><div class="body" id="detail"></div></section></section>
 <section id="weekly" class="view" hidden><section class="panel"><div class="head"><div><b>每周产品推荐 TOP 10</b><div class="sub" id="productPeriod"></div></div><div class="toolbar"><select class="control" id="category"></select><button class="btn" onclick="exportProducts()">导出 CSV</button></div></div><div class="body" id="productList"></div></section></section>
+<section id="tracking" class="view" hidden>
+<section class="panel"><div class="head"><div><b>每周流量与产品表现跟踪</b><div class="sub">按分类页和产品逐周对比访问、加购率与商品跳出率</div></div><div class="toolbar"><select class="control" id="trackingCategory"></select><select class="control" id="trackingProduct"></select></div></div><div class="body" id="weeklyTrackingMetrics"></div></section>
+<section class="panel"><div class="head"><div><b>负责人每周优化情况填写</b><div class="sub">提交后保存在当前浏览器，并可同步成 GitHub 共享记录</div></div><span class="pill watch">每周填写</span></div><div class="body">
+<form id="optimizationForm">
+<div class="formgrid">
+<div class="field"><label for="logWeek">报告周</label><select id="logWeek" required></select></div>
+<div class="field"><label for="logOwner">负责人</label><input id="logOwner" readonly></div>
+<div class="field"><label for="logStatus">优化状态</label><select id="logStatus" required><option value="已完成">已完成</option><option value="进行中">进行中</option><option value="受阻">受阻</option><option value="未开始">未开始</option></select></div>
+<div class="field"><label for="logProduct">本周重点产品</label><select id="logProduct"></select></div>
+<div class="field full"><label for="logIssue">本周发现的问题</label><textarea id="logIssue" placeholder="例如：分类页流量下降、加购按钮不明显、某产品跳出率升高"></textarea></div>
+<div class="field full"><label for="logActions">本周实际完成的优化动作（必填）</label><textarea id="logActions" required placeholder="写明修改了什么、涉及哪些产品/模块、何时完成"></textarea></div>
+<div class="field full"><label for="logResult">优化结果与数据观察</label><textarea id="logResult" placeholder="结合本周流量、加购率、转化率和产品跳出率说明结果；若暂时没有结果请注明原因"></textarea></div>
+<div class="field full"><label for="logNext">下周计划 / 需要协助的事项</label><textarea id="logNext" placeholder="写明下一步、负责人协作或需要的资源"></textarea></div>
+</div>
+<div class="localnote" id="trackingSnapshot">选择分类页、周次和产品后，这里会自动带入该周的流量、加购率和商品跳出率。</div>
+<div class="formactions"><button class="btn primary" type="submit">保存本周优化记录</button><button class="btn" type="button" onclick="exportOptimizationLogs()">导出优化记录 CSV</button><button class="btn" type="button" onclick="syncGitHubLogs()">同步 GitHub 共享记录</button><a class="btn" id="githubIssueLink" href="https://github.com/jimpakilove/linkdolls-dashboard/issues/new" target="_blank" rel="noopener" hidden>提交到 GitHub</a></div>
+<div class="sub" id="trackingSaveStatus" style="margin-top:8px">本地记录只保存在当前浏览器；点击“提交到 GitHub”后，团队成员可在仓库 Issue 中共同查看。</div>
+</form></div></section>
+<section class="panel"><div class="head"><div><b>每周优化记录</b><div class="sub">本地记录与 GitHub 共享记录</div></div><span id="logCount" class="sub">0 条</span></div><div class="body" id="optimizationLogs"><div class="empty">还没有优化记录。</div></div></section>
+</section>
 <section id="owners" class="view" hidden><section class="panel"><div class="head"><b>负责人整改报告</b><button class="btn" onclick="exportTasks()">导出任务 CSV</button></div><div class="body" id="ownersList"></div></section></section>
 <section id="quality" class="view" hidden><section class="panel"><div class="head"><b>数据质量与指标口径</b></div><div class="body" id="qualityInfo"></div></section></section>
 <div class="foot">独立开发预览 · 未合并 main · 未发布正式看板 · 本页自动生成的诊断来自透明规则，不调用外部大模型 API</div></main>
@@ -54,6 +74,97 @@ function renderProducts(){
  (x.nearMisses.length?'<h4>接近门槛但暂不推荐</h4>'+x.nearMisses.map(p=>'<div class="alert"><b>'+esc(p.code)+' · '+esc(p.name)+'</b><br>'+esc(p.reasons.join("、"))+'</div>').join(""):"");
  };draw();$("category").onchange=draw;
 }
+const LOG_KEY="linkdolls-weekly-optimization-v1";
+let optimizationLogs=[];
+let sharedGitHubLogs=[];
+function readLocalLogs(){try{return JSON.parse(localStorage.getItem(LOG_KEY)||"[]");}catch(e){return [];}}
+function saveLocalLogs(){try{localStorage.setItem(LOG_KEY,JSON.stringify(optimizationLogs));return true;}catch(e){return false;}}
+function selectedTrackingCategory(){return D.categories.find(x=>x.slug===$("trackingCategory").value)||D.categories[0];}
+function selectedTrackingProduct(category){const all=category?.products||[];return all.find(x=>x.code===$("trackingProduct").value)||category?.recommendations?.[0]||all[0]||null;}
+function renderTrackingMetrics(){
+ const category=selectedTrackingCategory();if(!category)return;
+ const product=selectedTrackingProduct(category);
+ const pageRows=(category.weekly||[]).map(w=>'<tr><td>'+esc(w.week)+'</td><td>'+n(w.sessions)+'</td><td>'+n(w.activeUsers)+'</td><td>'+pct(w.addToCartRate)+'</td><td>'+pct(w.conversionRate)+'</td><td>'+pct(w.bounceRate)+'</td></tr>').join("");
+ const productWeeks=product?.weeklyMetrics||[];
+ const productRows=productWeeks.map(w=>'<tr><td>'+esc(w.week)+'</td><td>'+n(w.activeUsers)+'</td><td>'+n(w.views)+'</td><td>'+n(w.cartAdds)+'</td><td>'+pct(w.cartIntensity)+'</td><td>'+pct(w.bounceRate)+'</td><td>'+n(w.categoryClicks)+'</td></tr>').join("");
+ $("weeklyTrackingMetrics").innerHTML='<div class="sub">分类页：'+esc(category.slug)+' · 负责人：'+esc(category.owner)+' · 产品：'+(product?esc(product.code+" · "+product.name):"尚无可跟踪产品")+'</div>'+
+ '<h4>分类页每周流量与加购</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>访问 Sessions</th><th>活跃用户</th><th>页面加购率</th><th>页面转化率</th><th>页面跳出率</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>'+
+ '<h4>所选产品每周表现</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>商品活跃用户</th><th>商品浏览</th><th>加购件数</th><th>商品加购强度</th><th>商品跳出率</th><th>分类页点击</th></tr></thead><tbody>'+productRows+'</tbody></table></div>'+
+ '<div class="sub">页面加购率 = 加购访问 ÷ 页面 Sessions；商品加购强度 = 加购件数 ÷ 商品浏览。两者口径不同。</div>';
+ const weekSelect=$("logWeek"),current=weekSelect.value;
+ weekSelect.innerHTML=(category.weekly||[]).map(w=>'<option value="'+esc(w.week)+'">'+esc(w.week)+'</option>').join("");
+ if(current&&[...weekSelect.options].some(o=>o.value===current))weekSelect.value=current;
+ else if(category.weekly?.length)weekSelect.value=category.weekly.at(-1).week;
+ $("logOwner").value=category.owner||"";
+ const productSelect=$("trackingProduct"),logProduct=$("logProduct");
+ productSelect.innerHTML=(category.products||[]).map(p=>'<option value="'+esc(p.code)+'">'+esc(p.code+" · "+p.name)+'</option>').join("");
+ logProduct.innerHTML=productSelect.innerHTML;
+ if(product&&[...productSelect.options].some(o=>o.value===product.code)){productSelect.value=product.code;logProduct.value=product.code;}
+ updateTrackingSnapshot();
+}
+function updateTrackingSnapshot(){
+ const category=selectedTrackingCategory();if(!category)return null;
+ const week=(category.weekly||[]).find(x=>x.week===$("logWeek").value);
+ const product=(category.products||[]).find(x=>x.code===$("logProduct").value)||selectedTrackingProduct(category);
+ const pw=product?.weeklyMetrics?.find(x=>x.week===$("logWeek").value);
+ const snapshot={pageSessions:week?.sessions??null,pageActiveUsers:week?.activeUsers??null,pageAddToCartRate:week?.addToCartRate??null,pageConversionRate:week?.conversionRate??null,pageBounceRate:week?.bounceRate??null,productCode:product?.code??"",productViews:pw?.views??null,productCartAdds:pw?.cartAdds??null,productCartIntensity:pw?.cartIntensity??null,productBounceRate:pw?.bounceRate??null};
+ $("trackingSnapshot").textContent="本周指标快照：Sessions "+n(snapshot.pageSessions)+" · 活跃用户 "+n(snapshot.pageActiveUsers)+" · 页面加购率 "+pct(snapshot.pageAddToCartRate)+" · 页面转化率 "+pct(snapshot.pageConversionRate)+" · 页面跳出率 "+pct(snapshot.pageBounceRate)+"；产品 "+(snapshot.productCode||"—")+"：浏览 "+n(snapshot.productViews)+" · 加购件数 "+n(snapshot.productCartAdds)+" · 商品加购强度 "+pct(snapshot.productCartIntensity)+" · 商品跳出率 "+pct(snapshot.productBounceRate);
+ return snapshot;
+}
+function renderOptimizationLogs(){
+ const all=[...sharedGitHubLogs,...optimizationLogs].sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+ $("logCount").textContent=all.length+" 条";
+ if(!all.length){$("optimizationLogs").innerHTML='<div class="empty">还没有优化记录。填写上方表单后即可保存。</div>';return;}
+ $("optimizationLogs").innerHTML=all.slice(0,30).map(x=>'<article class="logitem"><b>'+esc(x.week)+" · "+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">负责人：'+esc(x.owner||"—")+' · 产品：'+esc(x.productCode||"—")+' · '+esc(x.source==="GitHub"?"GitHub 共享记录":"本地记录")+'</div><p><b>优化动作：</b>'+esc(x.actions||"—")+'</p><p><b>结果观察：</b>'+esc(x.result||"—")+'</p><p><b>数据快照：</b>Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品跳出 '+pct(x.productBounceRate)+'</p>'+(x.githubUrl?'<div class="logactions"><a href="'+esc(x.githubUrl)+'" target="_blank" rel="noopener">查看 GitHub 记录 ↗</a></div>':"")+'</article>').join("");
+}
+function makeIssueBody(record){
+ return ["## 每周优化情况","- 报告周："+record.week,"- 分类页："+record.category,"- 负责人："+record.owner,"- 状态："+record.status,"- 重点产品："+(record.productCode||"—"),"","### 本周发现的问题",record.issue||"未填写","","### 本周实际优化动作",record.actions||"未填写","","### 优化结果与数据观察",record.result||"未填写","","### 下周计划 / 需要协助",record.nextAction||"未填写","","### 自动采集指标快照","- 页面 Sessions："+(record.pageSessions??"—"),"- 页面活跃用户："+(record.pageActiveUsers??"—"),"- 页面加购率："+(record.pageAddToCartRate==null?"—":record.pageAddToCartRate.toFixed(2)+"%"),"- 页面转化率："+(record.pageConversionRate==null?"—":record.pageConversionRate.toFixed(2)+"%"),"- 页面跳出率："+(record.pageBounceRate==null?"—":record.pageBounceRate.toFixed(2)+"%"),"- 产品浏览："+(record.productViews??"—"),"- 产品加购件数："+(record.productCartAdds??"—"),"- 商品加购强度："+(record.productCartIntensity==null?"—":record.productCartIntensity.toFixed(2)+"%"),"- 商品跳出率："+(record.productBounceRate==null?"—":record.productBounceRate.toFixed(2)+"%"),"","<!-- LINKDOLLS_WEEKLY_OPTIMIZATION_JSON:"+JSON.stringify(record)+" -->"].join("\n");
+}
+function refreshGitHubIssueLink(record){
+ const title="[Weekly Optimization] "+record.week+" · "+record.category+" · "+record.owner;
+ $("githubIssueLink").href="https://github.com/jimpakilove/linkdolls-dashboard/issues/new?title="+encodeURIComponent(title)+"&body="+encodeURIComponent(makeIssueBody(record))+"&labels=enhancement";
+ $("githubIssueLink").hidden=false;
+}
+function initTracking(){
+ optimizationLogs=readLocalLogs();
+ const cat=$("trackingCategory");
+ cat.innerHTML=D.categories.map(x=>'<option value="'+esc(x.slug)+'">'+esc(x.slug)+' · '+esc(x.owner)+'</option>').join("");
+ cat.value=selected||D.categories[0]?.slug||"";
+ cat.onchange=()=>{renderTrackingMetrics();renderOptimizationLogs();};
+ $("trackingProduct").onchange=()=>{$("logProduct").value=$("trackingProduct").value;renderTrackingMetrics();};
+ $("logWeek").onchange=updateTrackingSnapshot;
+ $("logProduct").onchange=updateTrackingSnapshot;
+ $("optimizationForm").addEventListener("submit",function(event){
+  event.preventDefault();
+  const category=selectedTrackingCategory(),snapshot=updateTrackingSnapshot();
+  const record={id:"local-"+Date.now(),createdAt:new Date().toISOString(),week:$("logWeek").value,category:category.slug,owner:$("logOwner").value,status:$("logStatus").value,productCode:$("logProduct").value,issue:$("logIssue").value.trim(),actions:$("logActions").value.trim(),result:$("logResult").value.trim(),nextAction:$("logNext").value.trim(),...snapshot,source:"local"};
+  if(!record.actions){$("trackingSaveStatus").textContent="请填写本周实际完成的优化动作。";return;}
+  optimizationLogs=[record,...optimizationLogs.filter(x=>!(x.week===record.week&&x.category===record.category&&x.owner===record.owner))];
+  const saved=saveLocalLogs();refreshGitHubIssueLink(record);renderOptimizationLogs();
+  $("trackingSaveStatus").textContent=saved?"已保存在当前浏览器。要让团队共同查看，请点击“提交到 GitHub”。":"浏览器未允许本地存储；请尽快导出 CSV，避免记录丢失。";
+ });
+ renderTrackingMetrics();renderOptimizationLogs();
+}
+function exportOptimizationLogs(){
+ const rows=[["week","category","owner","status","product_code","issue","actions","result","next_action","page_sessions","page_active_users","page_add_to_cart_rate","page_conversion_rate","page_bounce_rate","product_views","product_cart_adds","product_cart_intensity","product_bounce_rate","created_at"]];
+ optimizationLogs.forEach(x=>rows.push([x.week,x.category,x.owner,x.status,x.productCode,x.issue,x.actions,x.result,x.nextAction,x.pageSessions,x.pageActiveUsers,x.pageAddToCartRate,x.pageConversionRate,x.pageBounceRate,x.productViews,x.productCartAdds,x.productCartIntensity,x.productBounceRate,x.createdAt]));
+ download("linkdolls_weekly_optimization_log.csv",rows);
+}
+async function syncGitHubLogs(){
+ const status=$("trackingSaveStatus");status.textContent="正在从 GitHub 读取共享周报……";
+ try{
+  const response=await fetch("https://api.github.com/repos/jimpakilove/linkdolls-dashboard/issues?state=all&per_page=100",{headers:{Accept:"application/vnd.github+json"},cache:"no-store"});
+  if(!response.ok)throw new Error("GitHub API "+response.status);
+  const issues=await response.json();
+  sharedGitHubLogs=issues.filter(x=>!x.pull_request&&x.title?.startsWith("[Weekly Optimization]")).map(x=>{
+   const match=(x.body||"").match(/<!-- LINKDOLLS_WEEKLY_OPTIMIZATION_JSON:([\s\S]*?) -->/);
+   let record={};try{if(match)record=JSON.parse(match[1]);}catch(e){}
+   return {...record,githubUrl:x.html_url,createdAt:x.created_at,source:"GitHub",status:record.status||"已提交"};
+  });
+  renderOptimizationLogs();status.textContent="已同步 "+sharedGitHubLogs.length+" 条 GitHub 共享周报。";
+ }catch(error){status.textContent="无法同步 GitHub 共享记录："+error.message+"。本地记录仍可使用并导出。";}
+}
+
 function renderOwners(){
  $("ownersList").innerHTML=D.ownerReports.map(function(o){
   const tasks=o.tasks.map(function(t){
@@ -72,5 +183,5 @@ function exportProducts(){const rows=[["分类","排名","SKU","产品","评分"
 function exportTasks(){const rows=[["负责人","优先级","分类","状态","预警","整改建议"]];D.ownerReports.forEach(o=>o.tasks.forEach(t=>rows.push([o.owner,t.priority,t.slug,t.status,t.alerts.join("; "),t.actions.join("; ")])));download("linkdolls_owner_tasks.csv",rows);}
 $("search").oninput=renderMonthly;$("filter").onchange=renderMonthly;
 $("overviewTable").onclick=e=>{const tr=e.target.closest("tr[data-slug]");if(tr){selected=tr.dataset.slug;tab("monthly");renderMonthly();}};
-render();
+render();initTracking();
 </script></body></html>
