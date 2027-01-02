@@ -14,20 +14,25 @@
 <section id="monthly" class="view" hidden><section class="panel"><div class="head"><div><b>月度加购率与转化率</b><div class="sub" id="period"></div></div><div class="toolbar"><input id="search" class="control search" placeholder="搜索分类页或负责人"><select id="filter" class="control"><option>全部</option><option>不合格</option><option>关注</option><option>达标</option><option>数据不足</option></select></div></div><div class="tablewrap" id="monthTable"></div></section><section class="panel"><div class="head"><b>页面月度诊断</b><span id="badge"></span></div><div class="body" id="detail"></div></section></section>
 <section id="weekly" class="view" hidden><section class="panel"><div class="head"><div><b>每周产品推荐 TOP 10</b><div class="sub" id="productPeriod"></div></div><div class="toolbar"><select class="control" id="category"></select><button class="btn" onclick="exportProducts()">导出 CSV</button></div></div><div class="body" id="productList"></div></section></section>
 <section id="tracking" class="view" hidden>
-<section class="panel"><div class="head"><div><b>每周流量与产品表现跟踪</b><div class="sub">按分类页和产品逐周对比访问、加购率与商品跳出率</div></div><div class="toolbar"><select class="control" id="trackingCategory"></select><select class="control" id="trackingProduct"></select></div></div><div class="body" id="weeklyTrackingMetrics"></div></section>
-<section class="panel"><div class="head"><div><b>负责人每周优化情况填写</b><div class="sub">提交后保存在当前浏览器，并可同步成 GitHub 共享记录</div></div><span class="pill watch">每周填写</span></div><div class="body">
+<section class="panel"><div class="head"><div><b>每周流量与产品表现跟踪</b><div class="sub">按分类页和产品逐周对比访问、加购率与商品跳出率</div></div><div class="toolbar"><select class="control" id="trackingCategory"></select><select class="control" id="trackingCohort"><option value="recommended">TOP10 推荐产品</option><option value="optimization">需要优化的产品</option></select><select class="control" id="trackingProduct"></select></div></div><div class="body" id="weeklyTrackingMetrics"></div></section>
+<section class="panel"><div class="head"><div><b>每周报告提交检查</b><div class="sub">当前报告周下，每个分类页都需要提交一份优化情况报告</div></div><span class="pill watch">逐页验收</span></div><div class="body" id="reportCoverage"></div></section>
+<section class="panel"><div class="head"><div><b>负责人每周优化情况报告</b><div class="sub">必须复核 TOP10 推荐产品与待优化产品两组表现，并填写动作、结果和下周计划</div></div><span class="pill watch">必填周报</span></div><div class="body">
 <form id="optimizationForm">
 <div class="formgrid">
 <div class="field"><label for="logWeek">报告周</label><select id="logWeek" required></select></div>
 <div class="field"><label for="logOwner">负责人</label><input id="logOwner" readonly></div>
-<div class="field"><label for="logStatus">优化状态</label><select id="logStatus" required><option value="已完成">已完成</option><option value="进行中">进行中</option><option value="受阻">受阻</option><option value="未开始">未开始</option></select></div>
-<div class="field"><label for="logProduct">本周重点产品</label><select id="logProduct"></select></div>
-<div class="field full"><label for="logIssue">本周发现的问题</label><textarea id="logIssue" placeholder="例如：分类页流量下降、加购按钮不明显、某产品跳出率升高"></textarea></div>
-<div class="field full"><label for="logActions">本周实际完成的优化动作（必填）</label><textarea id="logActions" required placeholder="写明修改了什么、涉及哪些产品/模块、何时完成"></textarea></div>
-<div class="field full"><label for="logResult">优化结果与数据观察</label><textarea id="logResult" placeholder="结合本周流量、加购率、转化率和产品跳出率说明结果；若暂时没有结果请注明原因"></textarea></div>
-<div class="field full"><label for="logNext">下周计划 / 需要协助的事项</label><textarea id="logNext" placeholder="写明下一步、负责人协作或需要的资源"></textarea></div>
+<div class="field"><label for="logStatus">优化状态</label><select id="logStatus" required><option value="已完成">已完成</option><option value="进行中">进行中</option><option value="受阻">受阻</option><option value="未开始">未开始</option><option value="本周无调整">本周无调整</option></select></div>
+<div class="field"><label for="logCohort">本周重点复核产品组</label><select id="logCohort" required><option value="recommended">TOP10 推荐产品</option><option value="optimization">需要优化的产品</option></select></div>
+<div class="field"><label for="logProduct">本周重点产品</label><select id="logProduct" required></select></div>
+<div class="field full"><label for="logIssue">本周发现的问题</label><textarea id="logIssue" placeholder="例如：分类页流量下降、推荐产品加购下滑、待优化产品跳出率升高"></textarea></div>
+<div class="field full"><label for="logTop10Review">TOP10 推荐产品本周表现复核（必填）</label><textarea id="logTop10Review" required placeholder="说明本周 TOP10 产品的流量、加购、成交、跳出率变化；哪些继续推荐、哪些需要调整。"></textarea></div>
+<div class="field full"><label for="logOptimizationReview">待优化产品本周表现与整改进度（必填）</label><textarea id="logOptimizationReview" required placeholder="逐项说明待优化产品的问题、指标变化、整改进度；若无待优化产品，填写无及原因。"></textarea></div>
+<div class="field full"><label for="logActions">本周实际完成的优化动作（必填）</label><textarea id="logActions" required placeholder="写明修改了什么、涉及哪些 SKU/页面、何时完成；若无调整请说明原因。"></textarea></div>
+<div class="field full"><label for="logResult">优化结果与数据观察（必填）</label><textarea id="logResult" required placeholder="对比优化前后流量、加购率、成交订单和商品跳出率；暂时无结果也要说明原因。"></textarea></div>
+<div class="field full"><label for="logNext">下周计划 / 需要协助的事项（必填）</label><textarea id="logNext" required placeholder="写明下一周要处理的 SKU、负责人、完成标准或需要的协助。"></textarea></div>
 </div>
-<div class="localnote" id="trackingSnapshot">选择分类页、周次和产品后，这里会自动带入该周的流量、加购率和商品跳出率。</div>
+<div class="localnote" id="trackingSnapshot">选择分类页、周次和产品后，这里会自动带入该周的流量、加购率、成交和商品跳出率。</div>
+<div class="localnote" id="cohortSnapshot">将自动附上本周 TOP10 与待优化产品两组汇总对比。</div>
 <div class="formactions"><button class="btn primary" type="submit">保存本周优化记录</button><button class="btn" type="button" onclick="exportOptimizationLogs()">导出优化记录 CSV</button><button class="btn" type="button" onclick="syncGitHubLogs()">同步 GitHub 共享记录</button><a class="btn" id="githubIssueLink" href="https://github.com/jimpakilove/linkdolls-dashboard/issues/new" target="_blank" rel="noopener" hidden>提交到 GitHub</a></div>
 <div class="sub" id="trackingSaveStatus" style="margin-top:8px">本地记录只保存在当前浏览器；点击“提交到 GitHub”后，团队成员可在仓库 Issue 中共同查看。</div>
 </form></div></section>
