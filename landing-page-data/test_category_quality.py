@@ -69,6 +69,8 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["orders"], 1)
         self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["purchasedUnits"], 1)
         self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["purchaseRate"], 2.5)
+        self.assertEqual(good["weeklyCohortComparison"][0]["recommended"]["views"], 40)
+        self.assertEqual(good["weeklyCohortComparison"][0]["needsOptimization"]["views"], 0)
 
     def test_weekly_product_metrics_include_traffic_carts_and_bounce(self):
         detail, pdp, targets = self.fixture()
@@ -115,6 +117,37 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertEqual(good["qualifiedProductCount"], 12)
         self.assertEqual(len(good["recommendations"]), 10)
         self.assertTrue(all(x["qualified"] for x in good["recommendations"]))
+
+    def test_top10_and_optimization_cohorts_are_disjoint_and_compared_weekly(self):
+        detail, pdp, targets = self.fixture()
+        template = pdp["products"][0]
+        pdp["products"] = []
+        for index in range(12):
+            product = dict(template)
+            product["code"] = f"a{300 + index}"
+            product["name"] = f"A{300 + index} Product"
+            product["trafficSources"] = [{
+                "slug": "test", "clicks": 80, "weeklyClicks": [10] * 8,
+            }]
+            if index >= 10:
+                product["weeklyUsers"] = [5] * 8
+                product["weeklyCarts"] = [0] * 8
+                product["weeklyOrderCount"] = [0] * 8
+                product["weeklyPurchased"] = [0] * 8
+                product["weeklyBounce"] = [55] * 8
+            pdp["products"].append(product)
+        result = build_quality_data(detail, pdp, targets)
+        good = next(x for x in result["categories"] if x["slug"] == "test")
+        self.assertEqual(len(good["recommendations"]), 10)
+        self.assertEqual(len(good["optimizationCandidates"]), 2)
+        top_codes = {x["code"] for x in good["recommendations"]}
+        optimize_codes = {x["code"] for x in good["optimizationCandidates"]}
+        self.assertFalse(top_codes & optimize_codes)
+        self.assertIn("商品加购强度偏低", good["optimizationCandidates"][0]["optimizationReasons"])
+        self.assertEqual(len(good["weeklyCohortComparison"]), 4)
+        self.assertGreater(
+            good["weeklyCohortComparison"][0]["needsOptimization"]["views"], 0
+        )
 
     def test_zero_orders_reduce_score_but_do_not_hide_otherwise_relevant_products(self):
         detail, pdp, targets = self.fixture()
