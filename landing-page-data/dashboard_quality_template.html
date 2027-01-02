@@ -192,10 +192,11 @@ function renderOptimizationLogs(){
  const all=allOptimizationLogs().sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
  $("logCount").textContent=all.length+" 条";
  if(!all.length){$("optimizationLogs").innerHTML='<div class="empty">还没有优化记录。填写上方表单后即可保存。</div>';return;}
- $("optimizationLogs").innerHTML=all.slice(0,30).map(x=>'<article class="logitem"><b>'+esc(x.week)+" · "+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">负责人：'+esc(x.owner||"—")+' · 产品：'+esc(x.productCode||"—")+' · '+esc(x.source==="GitHub"?"GitHub 共享记录":"本地记录")+'</div><p><b>优化动作：</b>'+esc(x.actions||"—")+'</p><p><b>结果观察：</b>'+esc(x.result||"—")+'</p><p><b>数据快照：</b>Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品跳出 '+pct(x.productBounceRate)+'</p>'+(x.githubUrl?'<div class="logactions"><a href="'+esc(x.githubUrl)+'" target="_blank" rel="noopener">查看 GitHub 记录 ↗</a></div>':"")+'</article>').join("");
+ $("optimizationLogs").innerHTML=all.slice(0,30).map(x=>'<article class="logitem"><b>'+esc(x.week)+" · "+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">负责人：'+esc(x.owner||"—")+' · 复核组：'+esc(x.cohort==="optimization"?"待优化产品":"TOP10 推荐产品")+' · SKU：'+esc(x.productCode||"—")+' · '+esc(x.source==="GitHub"?"GitHub 共享记录":"本地记录")+'</div><p><b>TOP10 本周复核：</b>'+esc(x.recommendationReview||"—")+'</p><p><b>待优化产品复核：</b>'+esc(x.optimizationReview||"—")+'</p><p><b>实际动作：</b>'+esc(x.actions||"—")+'</p><p><b>结果观察：</b>'+esc(x.result||"—")+'</p><p><b>数据快照：</b>Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品浏览 '+n(x.productViews)+' · 成交 '+n(x.productOrders)+' · 商品跳出 '+pct(x.productBounceRate)+'</p>'+(x.githubUrl?'<div class="logactions"><a href="'+esc(x.githubUrl)+'" target="_blank" rel="noopener">查看 GitHub 记录 ↗</a></div>':"")+'</article>').join("");
 }
 function makeIssueBody(record){
- return ["## 每周优化情况","- 报告周："+record.week,"- 分类页："+record.category,"- 负责人："+record.owner,"- 状态："+record.status,"- 重点产品："+(record.productCode||"—"),"","### 本周发现的问题",record.issue||"未填写","","### 本周实际优化动作",record.actions||"未填写","","### 优化结果与数据观察",record.result||"未填写","","### 下周计划 / 需要协助",record.nextAction||"未填写","","### 自动采集指标快照","- 页面 Sessions："+(record.pageSessions??"—"),"- 页面活跃用户："+(record.pageActiveUsers??"—"),"- 页面加购率："+(record.pageAddToCartRate==null?"—":record.pageAddToCartRate.toFixed(2)+"%"),"- 页面转化率："+(record.pageConversionRate==null?"—":record.pageConversionRate.toFixed(2)+"%"),"- 页面跳出率："+(record.pageBounceRate==null?"—":record.pageBounceRate.toFixed(2)+"%"),"- 产品浏览："+(record.productViews??"—"),"- 产品加购件数："+(record.productCartAdds??"—"),"- 商品加购强度："+(record.productCartIntensity==null?"—":record.productCartIntensity.toFixed(2)+"%"),"- 成交订单："+(record.productOrders??"—"),"- 成交件数："+(record.productPurchasedUnits??"—"),"- 成交率/浏览："+(record.productPurchaseRate==null?"—":record.productPurchaseRate.toFixed(2)+"%"),"- 商品跳出率："+(record.productBounceRate==null?"—":record.productBounceRate.toFixed(2)+"%"),"","<!-- LINKDOLLS_WEEKLY_OPTIMIZATION_JSON:"+JSON.stringify(record)+" -->"].join("\n");
+ const cmp=record.cohortComparison||{},rec=cmp.recommended||{},opt=cmp.needsOptimization||{};
+ return ["## 每周优化情况报告","- 报告周："+record.week,"- 分类页："+record.category,"- 负责人："+record.owner,"- 状态："+record.status,"- 本次重点复核组："+(record.cohort==="optimization"?"需要优化的产品":"TOP10 推荐产品"),"- 重点 SKU："+(record.productCode||"—"),"","### TOP10 推荐产品本周表现复核",record.recommendationReview||"未填写","","### 需要优化的产品本周表现与整改进度",record.optimizationReview||"未填写","","### 本周发现的问题",record.issue||"未填写","","### 本周实际优化动作",record.actions||"未填写","","### 优化结果与数据观察",record.result||"未填写","","### 下周计划 / 需要协助",record.nextAction||"未填写","","### 两组产品本周汇总对比","|指标|TOP10 推荐组|待优化组|","|---|---:|---:|","|商品浏览|"+(rec.views??"—")+"|"+(opt.views??"—")+"|","|加购件数|"+(rec.cartAdds??"—")+"|"+(opt.cartAdds??"—")+"|","|成交订单|"+(rec.orders??"—")+"|"+(opt.orders??"—")+"|","|商品跳出率|"+(rec.bounceRate==null?"—":rec.bounceRate.toFixed(2)+"%")+"|"+(opt.bounceRate==null?"—":opt.bounceRate.toFixed(2)+"%")+"|","","### 自动采集页面与单品指标快照","- 页面 Sessions："+(record.pageSessions??"—"),"- 页面加购率："+(record.pageAddToCartRate==null?"—":record.pageAddToCartRate.toFixed(2)+"%"),"- 页面转化率："+(record.pageConversionRate==null?"—":record.pageConversionRate.toFixed(2)+"%"),"- 商品 SKU："+(record.productCode||"—"),"- 商品浏览："+(record.productViews??"—"),"- 商品加购："+(record.productCartAdds??"—"),"- 商品成交订单："+(record.productOrders??"—"),"- 商品成交率/浏览："+(record.productPurchaseRate==null?"—":record.productPurchaseRate.toFixed(2)+"%"),"- 商品跳出率："+(record.productBounceRate==null?"—":record.productBounceRate.toFixed(2)+"%"),"","<!-- LINKDOLLS_WEEKLY_OPTIMIZATION_JSON:"+JSON.stringify(record)+" -->"].join("\n");
 }
 function refreshGitHubIssueLink(record){
  const title="[Weekly Optimization] "+record.week+" · "+record.category+" · "+record.owner;
@@ -208,24 +209,41 @@ function initTracking(){
  cat.innerHTML=D.categories.map(x=>'<option value="'+esc(x.slug)+'">'+esc(x.slug)+' · '+esc(x.owner)+'</option>').join("");
  cat.value=selected||D.categories[0]?.slug||"";
  cat.onchange=()=>{renderTrackingMetrics();renderOptimizationLogs();};
- $("trackingProduct").onchange=()=>{$("logProduct").value=$("trackingProduct").value;renderTrackingMetrics();};
- $("logWeek").onchange=updateTrackingSnapshot;
+ $("trackingCohort").onchange=()=>{$("logCohort").value=$("trackingCohort").value;renderTrackingMetrics();};
+ $("trackingProduct").onchange=()=>{$("logProduct").value=$("trackingProduct").value;updateTrackingSnapshot();};
+ $("logCohort").onchange=()=>{$("trackingCohort").value=$("logCohort").value;renderTrackingMetrics();};
+ $("logWeek").onchange=()=>{updateTrackingSnapshot();renderReportCoverage();};
  $("logProduct").onchange=updateTrackingSnapshot;
  $("optimizationForm").addEventListener("submit",function(event){
   event.preventDefault();
   const category=selectedTrackingCategory(),snapshot=updateTrackingSnapshot();
-  const record={id:"local-"+Date.now(),createdAt:new Date().toISOString(),week:$("logWeek").value,category:category.slug,owner:$("logOwner").value,status:$("logStatus").value,productCode:$("logProduct").value,issue:$("logIssue").value.trim(),actions:$("logActions").value.trim(),result:$("logResult").value.trim(),nextAction:$("logNext").value.trim(),...snapshot,source:"local"};
-  if(!record.actions){$("trackingSaveStatus").textContent="请填写本周实际完成的优化动作。";return;}
+  const required=[
+   ["logTop10Review","请填写 TOP10 推荐产品本周复核。"],
+   ["logOptimizationReview","请填写待优化产品本周表现与整改进度。"],
+   ["logActions","请填写本周实际优化动作；若无调整请说明原因。"],
+   ["logResult","请填写优化结果与数据观察；若暂无结果请说明原因。"],
+   ["logNext","请填写下周计划或需要协助的事项。"]
+  ];
+  for(const [id,message] of required){if(!$(id).value.trim()){$(id).focus();$("trackingSaveStatus").textContent=message;return;}}
+  const record={
+   id:"local-"+Date.now(),createdAt:new Date().toISOString(),week:$("logWeek").value,
+   category:category.slug,owner:$("logOwner").value,status:$("logStatus").value,
+   cohort:$("logCohort").value,productCode:$("logProduct").value,
+   issue:$("logIssue").value.trim(),recommendationReview:$("logTop10Review").value.trim(),
+   optimizationReview:$("logOptimizationReview").value.trim(),
+   actions:$("logActions").value.trim(),result:$("logResult").value.trim(),
+   nextAction:$("logNext").value.trim(),...snapshot,source:"local",complete:true
+  };
   optimizationLogs=[record,...optimizationLogs.filter(x=>!(x.week===record.week&&x.category===record.category&&x.owner===record.owner))];
-  const saved=saveLocalLogs();refreshGitHubIssueLink(record);renderOptimizationLogs();renderOwners();
-  $("trackingSaveStatus").textContent=saved?"已保存在当前浏览器。要让团队共同查看，请点击“提交到 GitHub”。":"浏览器未允许本地存储；请尽快导出 CSV，避免记录丢失。";
+  const saved=saveLocalLogs();refreshGitHubIssueLink(record);renderOptimizationLogs();renderOwners();renderReportCoverage();
+  $("trackingSaveStatus").textContent=saved?"本分类页本周报告已保存到当前浏览器。要让团队共享，请点击“提交到 GitHub”并创建 Issue。":"浏览器未允许本地存储；请尽快导出 CSV，避免记录丢失。";
  });
- renderTrackingMetrics();renderOptimizationLogs();renderOwners();
+ renderTrackingMetrics();renderOptimizationLogs();renderOwners();renderReportCoverage();
 }
 function exportOptimizationLogs(){
- const rows=[["week","category","owner","status","product_code","issue","actions","result","next_action","page_sessions","page_active_users","page_add_to_cart_rate","page_conversion_rate","page_bounce_rate","product_views","product_cart_adds","product_cart_intensity","product_orders","product_purchased_units","product_purchase_rate","product_bounce_rate","created_at"]];
- allOptimizationLogs().forEach(x=>rows.push([x.week,x.category,x.owner,x.status,x.productCode,x.issue,x.actions,x.result,x.nextAction,x.pageSessions,x.pageActiveUsers,x.pageAddToCartRate,x.pageConversionRate,x.pageBounceRate,x.productViews,x.productCartAdds,x.productCartIntensity,x.productOrders,x.productPurchasedUnits,x.productPurchaseRate,x.productBounceRate,x.createdAt]));
- download("linkdolls_weekly_optimization_log.csv",rows);
+ const rows=[["week","category","owner","status","cohort","product_code","issue","top10_review","optimization_review","actions","result","next_action","page_sessions","page_active_users","page_add_to_cart_rate","page_conversion_rate","page_bounce_rate","product_views","product_cart_adds","product_cart_intensity","product_orders","product_purchased_units","product_purchase_rate","product_bounce_rate","created_at"]];
+ allOptimizationLogs().forEach(x=>rows.push([x.week,x.category,x.owner,x.status,x.cohort,x.productCode,x.issue,x.recommendationReview,x.optimizationReview,x.actions,x.result,x.nextAction,x.pageSessions,x.pageActiveUsers,x.pageAddToCartRate,x.pageConversionRate,x.pageBounceRate,x.productViews,x.productCartAdds,x.productCartIntensity,x.productOrders,x.productPurchasedUnits,x.productPurchaseRate,x.productBounceRate,x.createdAt]));
+ download("linkdolls_weekly_optimization_report.csv",rows);
 }
 async function syncGitHubLogs(){
  const status=$("trackingSaveStatus");status.textContent="正在从 GitHub 读取共享周报……";
@@ -250,8 +268,9 @@ function renderOwners(){
    return '<div class="task"><b>'+esc(t.priority)+' · '+esc(t.slug)+'</b> '+pill(t.status)+'<div class="sub">'+esc(t.alerts.join("、"))+'</div><ul>'+actions+'</ul></div>';
   }).join("");
   const progress=allLogs.filter(x=>x.owner===o.owner).sort((a,b)=>String(b.week||"").localeCompare(String(a.week||""))).slice(0,6);
-  const progressHtml=progress.length?'<h4>最近每周优化反馈</h4>'+progress.map(x=>'<div class="task"><b>'+esc(x.week)+' · '+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">'+esc(x.actions||"未填写优化动作")+'</div><div class="sub">Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品跳出 '+pct(x.productBounceRate)+'</div></div>').join(""):'<div class="sub">尚无负责人周优化反馈记录。</div>';
-  return '<article class="owner"><b>'+esc(o.owner)+'</b><div class="sub">'+o.pageCount+' 页 · 不合格 '+o.unqualified+' · 关注 '+o.watch+' · 数据不足 '+o.insufficient+' · 推荐位 '+o.recommendationSlots+'</div>'+(tasks||'<div class="empty">当前没有整改任务</div>')+progressHtml+'</article>';
+  const productTasks=(o.productTasks||[]).map(function(t){return '<div class="task"><b>'+esc(t.priority)+' · '+esc(t.category)+' · '+esc(t.sku)+'</b><div class="sub">'+esc(t.product)+'</div><div class="sub">'+esc((t.reasons||[]).join("、"))+'</div></div>';}).join("");
+  const progressHtml=progress.length?'<h4>最近每周优化反馈</h4>'+progress.map(x=>'<div class="task"><b>'+esc(x.week)+' · '+esc(x.category)+'</b> '+pill(x.status||"已提交")+'<div class="sub">TOP10复核：'+esc(x.recommendationReview||"—")+'</div><div class="sub">待优化复核：'+esc(x.optimizationReview||"—")+'</div><div class="sub">动作：'+esc(x.actions||"—")+'</div><div class="sub">Sessions '+n(x.pageSessions)+' · 页面加购 '+pct(x.pageAddToCartRate)+' · 商品成交 '+n(x.productOrders)+' · 商品跳出 '+pct(x.productBounceRate)+'</div></div>').join(""):'<div class="sub">尚无负责人周优化反馈记录。</div>';
+  return '<article class="owner"><b>'+esc(o.owner)+'</b><div class="sub">'+o.pageCount+' 页 · 不合格 '+o.unqualified+' · 关注 '+o.watch+' · 数据不足 '+o.insufficient+' · 推荐位 '+o.recommendationSlots+'</div>'+(tasks||'<div class="empty">当前没有页面整改任务</div>')+(productTasks?'<h4>负责产品整改清单</h4>'+productTasks:'')+progressHtml+'</article>';
  }).join("");
 }
 function renderQuality(){
