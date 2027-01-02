@@ -116,14 +116,16 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertEqual(len(good["recommendations"]), 10)
         self.assertTrue(all(x["qualified"] for x in good["recommendations"]))
 
-    def test_product_without_orders_is_not_recommended(self):
+    def test_zero_orders_reduce_score_but_do_not_hide_otherwise_relevant_products(self):
         detail, pdp, targets = self.fixture()
         pdp["products"][0]["weeklyOrderCount"] = [0] * 8
         pdp["products"][0]["weeklyPurchased"] = [0] * 8
         result = build_quality_data(detail, pdp, targets)
         good = next(x for x in result["categories"] if x["slug"] == "test")
-        self.assertFalse(good["recommendations"])
-        self.assertIn("近四周没有成交订单", good["nearMisses"][0]["reasons"])
+        self.assertEqual(len(good["recommendations"]), 1)
+        self.assertEqual(good["recommendations"][0]["orders"], 0)
+        self.assertEqual(good["recommendations"][0]["salesEvidence"], "待成交验证")
+        self.assertIn("近四周暂无成交订单（成交评分为低值）", good["recommendations"][0]["reasons"])
 
     def test_product_requires_current_category_clicks(self):
         detail, pdp, targets = self.fixture()
