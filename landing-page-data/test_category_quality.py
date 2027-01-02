@@ -35,7 +35,8 @@ class CategoryQualityTests(unittest.TestCase):
         product_template = {
             "code": "a123", "name": "A123 Product",
             "weeklyViews": [40] * 8, "weeklyUsers": [100] * 8,
-            "weeklyCarts": [4] * 8, "weeklyBounce": [20] * 8,
+            "weeklyCarts": [4] * 8, "weeklyOrderCount": [1] * 8,
+            "weeklyPurchased": [1] * 8, "weeklyBounce": [20] * 8,
             "trafficSources": [{
                 "slug": "test", "clicks": 80, "weeklyClicks": [10] * 8,
             }],
@@ -65,6 +66,9 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["views"], 40)
         self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["cartAdds"], 4)
         self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["bounceRate"], 20)
+        self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["orders"], 1)
+        self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["purchasedUnits"], 1)
+        self.assertEqual(good["recommendations"][0]["weeklyMetrics"][0]["purchaseRate"], 2.5)
 
     def test_weekly_product_metrics_include_traffic_carts_and_bounce(self):
         detail, pdp, targets = self.fixture()
@@ -111,6 +115,15 @@ class CategoryQualityTests(unittest.TestCase):
         self.assertEqual(good["qualifiedProductCount"], 12)
         self.assertEqual(len(good["recommendations"]), 10)
         self.assertTrue(all(x["qualified"] for x in good["recommendations"]))
+
+    def test_product_without_orders_is_not_recommended(self):
+        detail, pdp, targets = self.fixture()
+        pdp["products"][0]["weeklyOrderCount"] = [0] * 8
+        pdp["products"][0]["weeklyPurchased"] = [0] * 8
+        result = build_quality_data(detail, pdp, targets)
+        good = next(x for x in result["categories"] if x["slug"] == "test")
+        self.assertFalse(good["recommendations"])
+        self.assertIn("近四周没有成交订单", good["nearMisses"][0]["reasons"])
 
     def test_product_requires_current_category_clicks(self):
         detail, pdp, targets = self.fixture()
