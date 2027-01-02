@@ -25,6 +25,7 @@ EXTRA_FILES = (
     'category_quality_tasks.csv',
     'category_weekly_recommendations.csv',
     'category_weekly_performance.csv',
+    'WEEKLY_OPTIMIZATION_GUIDE.md',
 )
 CODE = ('aggregate_detail.py', 'update_pdp.py', 'test_product_names.py', 'test_traffic_data.py',
         'operations_traffic.py', 'brand_lookup.py', 'brand_map.json', 'test_operations_traffic.py',
