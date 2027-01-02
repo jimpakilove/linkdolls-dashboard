@@ -659,6 +659,32 @@ def write_reports(result):
                     product["cartIntensity"], product["bounceRate"], product["categoryClicks"],
                 ])
 
+    weekly_path = BASE / "category_weekly_performance.csv"
+    with weekly_path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([
+            "record_type", "week", "category", "owner", "sku", "product",
+            "sessions", "page_active_users", "page_add_to_cart_rate",
+            "page_conversion_rate", "page_bounce_rate", "product_active_users",
+            "product_views", "product_cart_adds", "product_cart_intensity",
+            "product_bounce_rate", "category_clicks",
+        ])
+        for item in result["categories"]:
+            for week in item["weekly"]:
+                writer.writerow([
+                    "category", week["week"], item["slug"], item["owner"], "", "",
+                    week["sessions"], week["activeUsers"], week["addToCartRate"],
+                    week["conversionRate"], week["bounceRate"], "", "", "", "", "", "",
+                ])
+            for product in item["recommendations"]:
+                for week in product.get("weeklyMetrics", []):
+                    writer.writerow([
+                        "product", week["week"], item["slug"], item["owner"],
+                        product["code"], product["name"], "", "", "", "", "",
+                        week["activeUsers"], week["views"], week["cartAdds"],
+                        week["cartIntensity"], week["bounceRate"], week["categoryClicks"],
+                    ])
+
 
 def main():
     detail = json.loads((BASE / "dashboard_detail.json").read_text(encoding="utf-8"))
