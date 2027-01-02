@@ -70,14 +70,36 @@ function renderMonthly(){
  (x.monthlyAlerts.length?x.monthlyAlerts.map(a=>'<div class="alert"><b>'+esc(a.label)+'</b><br>'+esc(a.reasons.join("；"))+' · 当前 '+pct(a.value)+'</div>').join(""):'<div class="empty">当前窗口没有触发预警</div>')+
  '<h4>自动整改建议</h4><ul>'+x.recommendedActions.map(a=>'<li>'+esc(a)+'</li>').join("")+'</ul><h4>每周趋势</h4><div class="weeks">'+x.weekly.map(w=>'<div class="week"><small>'+esc(w.week)+'</small><br>活跃 '+n(w.activeUsers)+'<br><span class="sub">加购 '+pct(w.addToCartRate)+' · 转化 '+pct(w.conversionRate)+' · 跳出 '+pct(w.bounceRate)+'</span></div>').join("")+'</div>';
 }
+function productCards(products,cohort){
+ if(!products||!products.length)return '<div class="empty">当前分类页没有符合本组条件的产品。</div>';
+ return '<div class="products">'+products.map(function(p,i){
+  const reason=(p.optimizationReasons||[]).join("、");
+  const badge=cohort==="optimization"?'<span class="pill '+(p.optimizationPriority==="P0"?"bad":"watch")+'">'+esc(p.optimizationPriority||"待整改")+'</span>':'<span class="pill good">'+n(p.score,1)+' 分</span>';
+  const extra=cohort==="optimization"?'<div class="alert">'+esc(reason||"建议复核近期表现")+'</div>':'<div class="sub">'+esc(p.salesEvidence||"成交数据待验证")+'</div>';
+  return '<article class="product"><div class="ptop"><div><div class="code">#'+(i+1)+' · '+esc(p.code)+'</div><div class="pname">'+esc(p.name)+'</div></div>'+badge+'</div>'+extra+'<div class="pgrid">'+[
+   ["周均活跃",n(p.activeUsersAvg,1)],["商品浏览",n(p.views)],["加购件数",n(p.cartAdds)],["加购强度",pct(p.cartIntensity)],["成交订单",n(p.orders)],["成交件数",n(p.purchasedUnits)],["成交率/浏览",pct(p.purchaseRate)],["商品跳出率",pct(p.bounceRate)],["分类页点击",n(p.categoryClicks)]
+  ].map(function(a){return '<div class="pmetric"><small>'+a[0]+'</small><b>'+a[1]+'</b></div>';}).join("")+'</div></article>';
+ }).join("")+'</div>';
+}
 function renderProducts(){
  $("category").innerHTML=D.categories.map(x=>'<option value="'+esc(x.slug)+'">'+esc(x.slug)+' ('+x.recommendationCount+'/10)</option>').join("");
- $("category").value=selected||D.categories[0].slug;$("productPeriod").textContent="商品窗口："+D.productWindowLabel+" · 近四周独立计算";
- const draw=()=>{const x=D.categories.find(x=>x.slug===$("category").value);if(!x)return;selected=x.slug;
- $("productList").innerHTML='<div class="sub">合格产品 '+x.qualifiedProductCount+' 个 · 展示 '+x.recommendationCount+' 个；权重：流量 25%、加购 30%、成交 25%、低跳出 15%、分类点击 5%。</div><br>'+
- (x.recommendations.length?'<div class="products">'+x.recommendations.map((p,i)=>'<article class="product"><div class="ptop"><div><div class="code">#'+(i+1)+' · '+esc(p.code)+'</div><div class="pname">'+esc(p.name)+'</div></div><span class="pill good">'+n(p.score,1)+' 分</span></div><div class="sub">'+esc(p.salesEvidence||"成交数据待验证")+'</div><div class="pgrid">'+[['周均活跃',n(p.activeUsersAvg,1)],['商品浏览',n(p.views)],['加购商品数',n(p.cartAdds)],['加购强度',pct(p.cartIntensity)],['成交订单',n(p.orders)],['成交件数',n(p.purchasedUnits)],['成交率/浏览',pct(p.purchaseRate)],['商品跳出率',pct(p.bounceRate)],['分类页点击',n(p.categoryClicks)]].map(a=>'<div class="pmetric"><small>'+a[0]+'</small><b>'+a[1]+'</b></div>').join("")+'</div></article>').join("")+'</div>':'<div class="empty">没有产品达到全部门槛，不会用不合格产品凑数。</div>')+
- (x.nearMisses.length?'<h4>接近门槛但暂不推荐</h4>'+x.nearMisses.map(p=>'<div class="alert"><b>'+esc(p.code)+' · '+esc(p.name)+'</b><br>'+esc(p.reasons.join("、"))+'</div>').join(""):"");
- };draw();$("category").onchange=draw;
+ $("category").value=selected||D.categories[0].slug;
+ $("productPeriod").textContent="商品窗口："+D.productWindowLabel+" · 推荐产品与待优化产品分别排序";
+ const draw=function(){
+  const x=D.categories.find(x=>x.slug===$("category").value);if(!x)return;selected=x.slug;
+  const comparison=(x.weeklyCohortComparison||[]).map(function(w){
+   const r=w.recommended||{},o=w.needsOptimization||{};
+   return '<tr><td>'+esc(w.week)+'</td><td>'+n(r.views)+'</td><td>'+n(r.cartAdds)+'</td><td>'+n(r.orders)+'</td><td>'+pct(r.bounceRate)+'</td><td>'+n(o.views)+'</td><td>'+n(o.cartAdds)+'</td><td>'+n(o.orders)+'</td><td>'+pct(o.bounceRate)+'</td></tr>';
+  }).join("");
+  $("productList").innerHTML=
+   '<div class="sub">分类页候选 '+x.candidateCount+' 个 · 数据合格 '+x.qualifiedProductCount+' 个 · 推荐 '+x.recommendationCount+'/10 · 待优化 '+(x.optimizationCandidateCount||0)+'/10。</div>'+
+   '<h4>本分类页每周 TOP10 推荐产品</h4>'+productCards(x.recommendations,"recommended")+
+   '<h4>本分类页需要优化的产品</h4><div class="sub">排除 TOP10 推荐产品后，按流量影响、加购不足、无成交和高跳出等问题排序。</div>'+productCards(x.optimizationCandidates,"optimization")+
+   '<h4>TOP10 与待优化产品逐周表现对比</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>TOP10 浏览</th><th>TOP10 加购</th><th>TOP10 订单</th><th>TOP10 跳出率</th><th>待优化浏览</th><th>待优化加购</th><th>待优化订单</th><th>待优化跳出率</th></tr></thead><tbody>'+comparison+'</tbody></table></div>'+
+   '<div class="localnote">每周复核两组产品：TOP10 关注是否继续推荐；待优化组关注问题是否改善、是否可以移出整改名单。指标按同一分类页、同一周汇总。</div>'+
+   (x.nearMisses.length?'<h4>数据或分类相关性不足，暂不纳入推荐/整改排序</h4>'+x.nearMisses.map(p=>'<div class="alert"><b>'+esc(p.code)+' · '+esc(p.name)+'</b><br>'+esc(p.reasons.join("、"))+'</div>').join(""):"");
+ };
+ draw();$("category").onchange=draw;
 }
 const LOG_KEY="linkdolls-weekly-optimization-v1";
 let optimizationLogs=[];
@@ -85,35 +107,77 @@ let sharedGitHubLogs=[];
 function readLocalLogs(){try{return JSON.parse(localStorage.getItem(LOG_KEY)||"[]");}catch(e){return [];}}
 function saveLocalLogs(){try{localStorage.setItem(LOG_KEY,JSON.stringify(optimizationLogs));return true;}catch(e){return false;}}
 function selectedTrackingCategory(){return D.categories.find(x=>x.slug===$("trackingCategory").value)||D.categories[0];}
-function selectedTrackingProduct(category){const all=category?.products||[];return all.find(x=>x.code===$("trackingProduct").value)||category?.recommendations?.[0]||all[0]||null;}
+function cohortProducts(category,cohort){
+ return cohort==="optimization"?(category?.optimizationCandidates||[]):(category?.recommendations||[]);
+}
+function selectedTrackingProduct(category){
+ const all=cohortProducts(category,$("trackingCohort").value);
+ return all.find(x=>x.code===$("trackingProduct").value)||all[0]||null;
+}
+function renderReportCoverage(){
+ const week=$("logWeek")?.value||"";
+ const logs=allOptimizationLogs();
+ const submitted=new Set(logs.filter(x=>x.week===week).map(x=>x.category));
+ const rows=D.categories.map(function(c){
+  const done=submitted.has(c.slug);
+  return '<tr><td>'+esc(c.slug)+'</td><td>'+esc(c.owner)+'</td><td>'+(
+   done?'<span class="pill good">已提交</span>':'<span class="pill watch">待填写</span>'
+  )+'</td></tr>';
+ }).join("");
+ $("reportCoverage").innerHTML='<div class="sub">报告周：'+esc(week||"未选择")+' · 已提交 '+submitted.size+'/'+D.categories.length+' 个分类页报告</div><div class="trendtable"><table><thead><tr><th>分类页</th><th>负责人</th><th>周报状态</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
 function renderTrackingMetrics(){
  const category=selectedTrackingCategory();if(!category)return;
- const product=selectedTrackingProduct(category);
+ const cohort=$("trackingCohort").value||"recommended";
+ const products=cohortProducts(category,cohort);
+ const product=products.find(x=>x.code===$("trackingProduct").value)||products[0]||null;
+ const comparison=(category.weeklyCohortComparison||[]).map(function(w){
+  const r=w.recommended||{},o=w.needsOptimization||{};
+  return '<tr><td>'+esc(w.week)+'</td><td>'+n(r.productsWithData)+'/'+n(r.products)+'</td><td>'+n(r.views)+'</td><td>'+n(r.cartAdds)+'</td><td>'+n(r.orders)+'</td><td>'+pct(r.bounceRate)+'</td><td>'+n(o.productsWithData)+'/'+n(o.products)+'</td><td>'+n(o.views)+'</td><td>'+n(o.cartAdds)+'</td><td>'+n(o.orders)+'</td><td>'+pct(o.bounceRate)+'</td></tr>';
+ }).join("");
  const pageRows=(category.weekly||[]).map(w=>'<tr><td>'+esc(w.week)+'</td><td>'+n(w.sessions)+'</td><td>'+n(w.activeUsers)+'</td><td>'+pct(w.addToCartRate)+'</td><td>'+pct(w.conversionRate)+'</td><td>'+pct(w.bounceRate)+'</td></tr>').join("");
  const productWeeks=product?.weeklyMetrics||[];
  const productRows=productWeeks.map(w=>'<tr><td>'+esc(w.week)+'</td><td>'+n(w.activeUsers)+'</td><td>'+n(w.views)+'</td><td>'+n(w.cartAdds)+'</td><td>'+pct(w.cartIntensity)+'</td><td>'+n(w.orders)+'</td><td>'+n(w.purchasedUnits)+'</td><td>'+pct(w.purchaseRate)+'</td><td>'+pct(w.bounceRate)+'</td><td>'+n(w.categoryClicks)+'</td></tr>').join("");
- $("weeklyTrackingMetrics").innerHTML='<div class="sub">分类页：'+esc(category.slug)+' · 负责人：'+esc(category.owner)+' · 产品：'+(product?esc(product.code+" · "+product.name):"尚无可跟踪产品")+'</div>'+
- '<h4>分类页每周流量与加购</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>访问 Sessions</th><th>活跃用户</th><th>页面加购率</th><th>页面转化率</th><th>页面跳出率</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>'+
- '<h4>所选产品每周表现</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>商品活跃用户</th><th>商品浏览</th><th>加购件数</th><th>商品加购强度</th><th>成交订单</th><th>成交件数</th><th>成交率/浏览</th><th>商品跳出率</th><th>分类页点击</th></tr></thead><tbody>'+productRows+'</tbody></table></div>'+
- '<div class="sub">页面加购率 = 加购访问 ÷ 页面 Sessions；商品加购强度 = 加购件数 ÷ 商品浏览。两者口径不同。</div>';
+ $("weeklyTrackingMetrics").innerHTML=
+  '<div class="sub">分类页：'+esc(category.slug)+' · 负责人：'+esc(category.owner)+' · 当前复核组：'+(cohort==="recommended"?"TOP10 推荐产品":"需要优化的产品")+' · 产品：'+(product?esc(product.code+" · "+product.name):"本组暂无候选")+'</div>'+
+  '<h4>两组产品逐周汇总对比</h4><div class="trendtable"><table><thead><tr><th rowspan="2">周次</th><th colspan="5">TOP10 推荐产品</th><th colspan="5">需要优化的产品</th></tr><tr><th>有数据/产品数</th><th>浏览</th><th>加购</th><th>订单</th><th>跳出率</th><th>有数据/产品数</th><th>浏览</th><th>加购</th><th>订单</th><th>跳出率</th></tr></thead><tbody>'+comparison+'</tbody></table></div>'+
+  '<h4>分类页每周流量与转化</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>访问 Sessions</th><th>活跃用户</th><th>页面加购率</th><th>页面转化率</th><th>页面跳出率</th></tr></thead><tbody>'+pageRows+'</tbody></table></div>'+
+  '<h4>所选产品每周表现：'+(cohort==="recommended"?"TOP10 推荐组":"待优化组")+'</h4><div class="trendtable"><table><thead><tr><th>周次</th><th>商品活跃用户</th><th>商品浏览</th><th>加购件数</th><th>加购强度</th><th>成交订单</th><th>成交件数</th><th>成交率/浏览</th><th>商品跳出率</th><th>分类页点击</th></tr></thead><tbody>'+productRows+'</tbody></table></div>'+
+  '<div class="sub">页面加购率 = 加购访问 ÷ 页面 Sessions；商品加购强度 = 加购件数 ÷ 商品浏览。商品成交率/浏览 = 商品订单 ÷ 商品浏览。口径不同。</div>';
+ const productOptions=products.map(p=>'<option value="'+esc(p.code)+'">'+esc(p.code+" · "+p.name)+'</option>').join("");
+ $("trackingProduct").innerHTML=productOptions||'<option value="">本组暂无候选产品</option>';
+ $("logProduct").innerHTML=productOptions||'<option value="">本组暂无候选产品</option>';
+ if(product){$("trackingProduct").value=product.code;$("logProduct").value=product.code;}
+ $("logCohort").value=cohort;
  const weekSelect=$("logWeek"),current=weekSelect.value;
  weekSelect.innerHTML=(category.weekly||[]).map(w=>'<option value="'+esc(w.week)+'">'+esc(w.week)+'</option>').join("");
  if(current&&[...weekSelect.options].some(o=>o.value===current))weekSelect.value=current;
  else if(category.weekly?.length)weekSelect.value=category.weekly.at(-1).week;
  $("logOwner").value=category.owner||"";
- const productSelect=$("trackingProduct"),logProduct=$("logProduct");
- productSelect.innerHTML=(category.products||[]).map(p=>'<option value="'+esc(p.code)+'">'+esc(p.code+" · "+p.name)+'</option>').join("");
- logProduct.innerHTML=productSelect.innerHTML;
- if(product&&[...productSelect.options].some(o=>o.value===product.code)){productSelect.value=product.code;logProduct.value=product.code;}
  updateTrackingSnapshot();
+ renderReportCoverage();
 }
 function updateTrackingSnapshot(){
  const category=selectedTrackingCategory();if(!category)return null;
  const week=(category.weekly||[]).find(x=>x.week===$("logWeek").value);
- const product=(category.products||[]).find(x=>x.code===$("logProduct").value)||selectedTrackingProduct(category);
+ const cohort=$("logCohort").value||"recommended";
+ const products=cohortProducts(category,cohort);
+ const product=products.find(x=>x.code===$("logProduct").value)||null;
  const pw=product?.weeklyMetrics?.find(x=>x.week===$("logWeek").value);
- const snapshot={pageSessions:week?.sessions??null,pageActiveUsers:week?.activeUsers??null,pageAddToCartRate:week?.addToCartRate??null,pageConversionRate:week?.conversionRate??null,pageBounceRate:week?.bounceRate??null,productCode:product?.code??"",productViews:pw?.views??null,productCartAdds:pw?.cartAdds??null,productCartIntensity:pw?.cartIntensity??null,productOrders:pw?.orders??null,productPurchasedUnits:pw?.purchasedUnits??null,productPurchaseRate:pw?.purchaseRate??null,productBounceRate:pw?.bounceRate??null};
- $("trackingSnapshot").textContent="本周指标快照：Sessions "+n(snapshot.pageSessions)+" · 活跃用户 "+n(snapshot.pageActiveUsers)+" · 页面加购率 "+pct(snapshot.pageAddToCartRate)+" · 页面转化率 "+pct(snapshot.pageConversionRate)+" · 页面跳出率 "+pct(snapshot.pageBounceRate)+"；产品 "+(snapshot.productCode||"—")+"：浏览 "+n(snapshot.productViews)+" · 加购件数 "+n(snapshot.productCartAdds)+" · 商品加购强度 "+pct(snapshot.productCartIntensity)+" · 成交订单 "+n(snapshot.productOrders)+" · 成交件数 "+n(snapshot.productPurchasedUnits)+" · 成交率/浏览 "+pct(snapshot.productPurchaseRate)+" · 商品跳出率 "+pct(snapshot.productBounceRate);
+ const comparison=(category.weeklyCohortComparison||[]).find(x=>x.week===$("logWeek").value)||null;
+ const snapshot={
+  cohort, pageSessions:week?.sessions??null,pageActiveUsers:week?.activeUsers??null,
+  pageAddToCartRate:week?.addToCartRate??null,pageConversionRate:week?.conversionRate??null,
+  pageBounceRate:week?.bounceRate??null,
+  productCode:product?.code??"",productViews:pw?.views??null,
+  productCartAdds:pw?.cartAdds??null,productCartIntensity:pw?.cartIntensity??null,
+  productOrders:pw?.orders??null,productPurchasedUnits:pw?.purchasedUnits??null,
+  productPurchaseRate:pw?.purchaseRate??null,productBounceRate:pw?.bounceRate??null,
+  cohortComparison:comparison
+ };
+ $("trackingSnapshot").textContent="本周指标快照：Sessions "+n(snapshot.pageSessions)+" · 页面加购率 "+pct(snapshot.pageAddToCartRate)+" · 页面转化率 "+pct(snapshot.pageConversionRate)+"；产品 "+(snapshot.productCode||"本组无单品候选")+"：浏览 "+n(snapshot.productViews)+" · 加购 "+n(snapshot.productCartAdds)+" · 成交订单 "+n(snapshot.productOrders)+" · 商品跳出率 "+pct(snapshot.productBounceRate);
+ const rec=comparison?.recommended||{},opt=comparison?.needsOptimization||{};
+ $("cohortSnapshot").textContent="本周两组汇总：TOP10 浏览 "+n(rec.views)+" / 加购 "+n(rec.cartAdds)+" / 订单 "+n(rec.orders)+" / 跳出 "+pct(rec.bounceRate)+"；待优化组浏览 "+n(opt.views)+" / 加购 "+n(opt.cartAdds)+" / 订单 "+n(opt.orders)+" / 跳出 "+pct(opt.bounceRate);
  return snapshot;
 }
 function allOptimizationLogs(){
