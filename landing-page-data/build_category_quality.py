@@ -297,6 +297,55 @@ def category_products(slug, products, week_index, window_dates):
     return candidates
 
 
+def product_optimization_reasons(product):
+    reasons = []
+    if product.get("activeUsersAvg") is None or product["activeUsersAvg"] < RULES["min_avg_weekly_active_users"]:
+        reasons.append("商品流量偏低")
+    if product.get("cartIntensity") is None or product["cartIntensity"] < RULES["min_cart_intensity"]:
+        reasons.append("商品加购强度偏低")
+    if product.get("orders", 0) < RULES["min_orders_for_sales_badge"]:
+        reasons.append("近四周没有成交订单")
+    if product.get("bounceRate") is None or product["bounceRate"] > RULES["max_bounce_rate"]:
+        reasons.append("商品跳出率偏高")
+    return reasons
+
+
+def weekly_product_cohort_summary(products, week):
+    metrics = [
+        metric for product in products
+        for metric in product.get("weeklyMetrics", [])
+        if metric.get("week") == week and metric.get("available")
+    ]
+    views = sum(number(x.get("views")) or 0 for x in metrics)
+    carts = sum(number(x.get("cartAdds")) or 0 for x in metrics)
+    orders = sum(number(x.get("orders")) or 0 for x in metrics)
+    purchased = sum(number(x.get("purchasedUnits")) or 0 for x in metrics)
+    bounce_weight = sum(
+        (number(x.get("bounceRate")) or 0) * (number(x.get("views")) or 0)
+        for x in metrics
+    )
+    return {
+        "products": len(products), "productsWithData": len(metrics),
+        "activeUsersTotal": sum(number(x.get("activeUsers")) or 0 for x in metrics),
+        "views": views, "cartAdds": carts,
+        "cartIntensity": carts / views * 100 if views > 0 else None,
+        "orders": orders, "purchasedUnits": purchased,
+        "purchaseRate": orders / views * 100 if views > 0 else None,
+        "bounceRate": bounce_weight / views if views > 0 else None,
+    }
+
+
+def build_weekly_cohort_comparison(recommendations, optimization_candidates, weeks):
+    return [
+        {
+            "week": week,
+            "recommended": weekly_product_cohort_summary(recommendations, week),
+            "needsOptimization": weekly_product_cohort_summary(optimization_candidates, week),
+        }
+        for week in weeks
+    ]
+
+
 def actions_for(keys):
     mapping = {
         "activeUsers": "检查 GSC 展示、点击、关键词排名、索引状态及站内入口。",
@@ -384,6 +433,30 @@ def build_quality_data(detail, pdp, target_rows, receipt=None, generated_at=None
         }
         candidates = category_products(slug, products, pdp_week_index, product_dates)
         qualified = [p for p in candidates if p["qualified"]]
+        recommendations = qualified[:RULES["top_n"]]
+        recommended_codes = {p["code"] for p in recommendations}
+        optimization_candidates = []
+        for product in qualified:
+            if product["code"] in recommended_codes:
+                continue
+            issues = product_optimization_reasons(product)
+            if not issues:
+                continue
+            urgency = (
+                (3 if product.get("bounceRate") is not None and product["bounceRate"] > RULES["max_bounce_rate"] else 0)
+                + (3 if product.get("cartIntensity") is None or product["cartIntensity"] < RULES["min_cart_intensity"] else 0)
+                + (2 if product.get("orders", 0) < RULES["min_orders_for_sales_badge"] else 0)
+                + (1 if product.get("activeUsersAvg") is None or product["activeUsersAvg"] < RULES["min_avg_weekly_active_users"] else 0)
+            )
+            optimization_candidates.append({
+                **product, "optimizationReasons": issues,
+                "optimizationUrgency": urgency,
+                "optimizationPriority": "P0" if urgency >= 5 else "P1" if urgency >= 3 else "P2",
+            })
+        optimization_candidates.sort(
+            key=lambda p: (-p["optimizationUrgency"], -(p.get("views") or 0), p.get("score") or 0)
+        )
+        optimization_candidates = optimization_candidates[:RULES["top_n"]]
         item = {
             "slug": slug, "path": path, "owner": target.get("owner") or cfg.get("owner") or "-",
             "q4ConversionTarget": target.get("q4ConversionTarget"),
@@ -392,11 +465,16 @@ def build_quality_data(detail, pdp, target_rows, receipt=None, generated_at=None
             "productWindowWeeks": product_weeks,
             "candidateCount": len(candidates),
             "qualifiedProductCount": len(qualified),
-            "recommendations": qualified[:RULES["top_n"]],
-            "recommendationCount": min(len(qualified), RULES["top_n"]),
+            "recommendations": recommendations,
+            "recommendationCount": len(recommendations),
+            "optimizationCandidates": optimization_candidates,
+            "optimizationCandidateCount": len(optimization_candidates),
+            "weeklyCohortComparison": build_weekly_cohort_comparison(
+                recommendations, optimization_candidates, product_dates
+            ),
             "nearMisses": (
                 [p for p in candidates if not p["qualified"]][:3]
-                if len(qualified) < RULES["top_n"] else []
+                if len(recommendations) < RULES["top_n"] else []
             ),
         }
         categories.append(item)
@@ -502,6 +580,14 @@ def build_quality_data(detail, pdp, target_rows, receipt=None, generated_at=None
         entry["insufficient"] += item["monthlyStatus"] == "数据不足"
         entry["healthy"] += item["monthlyStatus"] == "达标"
         entry["recommendationSlots"] += item["recommendationCount"]
+        if "productTasks" not in entry:
+            entry["productTasks"] = []
+        for product in item.get("optimizationCandidates", []):
+            entry["productTasks"].append({
+                "category": item["slug"], "sku": product["code"],
+                "product": product["name"], "priority": product["optimizationPriority"],
+                "reasons": product["optimizationReasons"],
+            })
         if item["monthlyStatus"] != "达标" or item["status"] != "达标":
             entry["tasks"].append({
                 "slug": item["slug"], "status": item["monthlyStatus"],
@@ -531,6 +617,9 @@ def build_quality_data(detail, pdp, target_rows, receipt=None, generated_at=None
         "overallUnqualified": sum(x["status"] == "不合格" for x in categories),
         "weeklyRecommendations": sum(x["recommendationCount"] for x in categories),
         "pagesWithTenRecommendations": sum(x["recommendationCount"] == RULES["top_n"] for x in categories),
+        "optimizationProducts": sum(x["optimizationCandidateCount"] for x in categories),
+        "pagesWithOptimizationProducts": sum(bool(x["optimizationCandidateCount"]) for x in categories),
+        "weeklyReportsRequired": len(categories),
     }
     receipt = receipt or {}
     data_warnings = []
@@ -564,6 +653,9 @@ def build_quality_data(detail, pdp, target_rows, receipt=None, generated_at=None
         "productWindowLabel": f"{product_start.isoformat()} – {product_end.isoformat()}",
         "benchmarks": benchmarks,
         "recommendationRules": dict(RULES),
+        "recommendationScoring": "流量 25%、加购 30%、成交 25%、低跳出 15%、分类点击 5%；每个分类页独立排名。",
+        "optimizationRule": "从非 TOP10 且数据完整、分类点击和浏览样本足够的产品中，筛选流量偏低、加购偏弱、近四周无成交或跳出率偏高的产品，按问题严重度和流量影响排序。",
+        "weeklyReportRequirement": "每个分类页每周提交一份运营优化情况报告，必须分别填写 TOP10 推荐产品复核、待优化产品复核、本周优化动作、结果和下周计划。",
         "summary": summary,
         "categories": categories,
         "ownerReports": owner_reports,
